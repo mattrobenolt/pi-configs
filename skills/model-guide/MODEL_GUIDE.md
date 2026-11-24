@@ -2,7 +2,7 @@
 
 Routing reference for picking which model a subagent runs on. This file is the current synthesis only — evidence teardowns, dated findings logs, and retired-model records live in `research/<slug>.md`; older history is `git log`. Append new evidence to the briefs; rewrite this file when the synthesis changes. Skepticism is the default: every model here had a vendor headline that partially failed a neutral cross-check.
 
-**AA cells are Intelligence Index v5.0.1 (Nov 3-4, 2026 reads) unless tagged — never compare across versions.** v5 re-based the scale (60% private test sets; scores dropped across the board — a v5 33 is not worse than a v4.3 40). Legacy tags: †/‡/¶ are pre-v5. K3.1 Pro's launch-week read was 55; AA's Nov 3 CritPt re-grade moved the board — quote 47.
+**AA cells are Intelligence Index v5.0.1 (Nov 2026 reads, same version) unless tagged — never compare across versions.** v5 re-based the scale (60% private test sets; scores dropped across the board — a v5 33 is not worse than a v4.3 40). Legacy tags: †/‡/¶ are pre-v5. K3.1 Pro's launch-week read was 55; AA's Nov 3 CritPt re-grade moved the board — quote 47.
 
 ## Canonical list
 
@@ -27,11 +27,13 @@ Routing reference for picking which model a subagent runs on. This file is the c
 | `anthropic/claude-haiku-5-5` | Anthropic | 1M | 128K | yes | $0.10 / $0.50 | — | 37 |
 | `anthropic/claude-sonnet-5` | Anthropic | 1M | 128K | yes | $2 / $10 | $0.20 | 55‡ |
 | `anthropic/claude-opus-5` | Anthropic | 1M | 128K | yes | $5 / $25 | — | 63† |
-| `anthropic/claude-mythos-5-1` | Anthropic | 1M | 128K | yes | $10 / $50 | $0.25 | 65.7† (inherited) |
+| `anthropic/claude-mythos-5-2` | Anthropic | 1M | 128K | yes | $8 / $40 | $0.20 | 65 (GA twin) |
+| `anthropic/claude-fable-5-2` | Anthropic | 1M | 128K | yes | $8 / $40 | $0.20 | 65 |
+| `anthropic/claude-mythos-5-1` | Anthropic | 1M | 128K | yes | $10 / $50 | $0.25 | 49 (inherited) |
 | `google/gemini-4-argon` | Google | 1M | — | yes | $2 / $10 | — | 50 |
 | `google/gemini-4-carbon` | Google | 1M | — | yes | restricted (Fairwind) | — | 60 |
 
-\* Qwen3.8-Max's row is the Fireworks route (262K, text-only) — Alibaba's API is 1M multimodal; don't route on those headlines. Flash's 64K out is a models.json setting, not a route limit. Provider prefix is `openai`, not "openapi-codex". Mythos 5.1 is manually registered in `models.json` (not in pi's bundled catalog); its AA is inherited from the GA Claude 5.1 read. GPT-5.6 tiers: Sol (flagship), Terra (mid, rejected), Luna (mini); bare `gpt-5.6` → Sol. Unseated catalog entries: `gpt-6-sol`, `gpt-6-luna`.
+\* Qwen3.8-Max's row is the Fireworks route (262K, text-only) — Alibaba's API is 1M multimodal; don't route on those headlines. Flash's 64K out is a models.json setting, not a route limit. Provider prefix is `openai`, not "openapi-codex". **Mythos is manually registered in `models.json`** (neither 5.1 nor 5.2 is in pi's bundled catalog) and carries a `user-agent: claude-cli/2.1.290` header override — Anthropic rejects the 5.2 models from pi 1.5.1's hardcoded `claude-cli/2.1.280` with `400 claude_code_version_too_old`. Fable 5.2 ships in the catalog but inherits that 400; register it with the same header if a route outside our CVP credential needs it. Mythos AA cells are inherited from the GA twin on the same index version. GPT-5.6 tiers: Sol (flagship), Terra (mid, rejected), Luna (mini); bare `gpt-5.6` → Sol. Unseated catalog entries: `gpt-6-sol`, `gpt-6-luna`.
 
 ## Selection protocol
 
@@ -41,10 +43,10 @@ Routing reference for picking which model a subagent runs on. This file is the c
 4. **Qwen3.8-Max: Alibaba quorum seat + GDPval-class knowledge work** (verify locally first). Not "cheaper K3 escalation" (retry math parity), not marathons (262K text-only route), never a verifier (hallucination 23→40%). Default effort `xhigh` — pin it on cheap calls.
 5. **xAI excluded by preference (Matt, 2026-08-24).** No Grok seat unless a neutral result is outstanding AND unmatched by an incumbent. Grok 4.6 didn't clear it; 4.7 (v5 35-36) doesn't either.
 6. **Quorums across discrete families for decisions.** Anthropic, OpenAI, Moonshot, MiniMax, Z.ai, DeepSeek, Alibaba/Qwen, Google (Fireworks is a host, not a family). Valid: `Opus 5.5 + GPT-6.1 Sol + Kimi K3.1 Pro`. Invalid: `Opus + Sonnet + Mythos` (all Anthropic).
-7. **Juggernauts (consciously invoked, batch/async at max, prep with cheaper agents): Mythos 5.1 and GPT-6 Astra.** Mythos owns general intelligence/knowledge work — the Claude juggernaut on our PlanetScale CVP grant; do not route it where the grant can't be assumed. Astra owns coding-agent efficiency and rides the Codex subscription (quota, not per-token) — prefer it where profiles tie; don't waste quota. Astra's trust rows are OpenAI-internal — Sol's verification gates apply until METR; pin effort (gateway default `low`). **Watchlist: Gemini 4 Carbon** (v5 60, best-ever Omniscience; Fairwind-only, not routable).
+7. **Juggernauts (consciously invoked, batch/async at high, prep with cheaper agents): Mythos 5.2 and GPT-6 Astra.** **Mythos 5.2** takes the Claude seat from 5.1 (2026-11-09). Behind that seat: $8/$40 with $0.20 cache reads (20% under 5.1), AA v5.0.1 **65 at `max` (#1 of 103), 62 at `xhigh` and `high`**, ~98K output tokens/task at `high`. The CVP grant already lists it. General intelligence and knowledge work — ambiguous investigative long-horizon, migrations, multi-day self-verifying autonomy, trusted-access cyber/bio under the grant — on our PlanetScale credential only; use Opus 5.5 or Astra outside it. **Pin effort: `high` for the seat, `xhigh` only when the task justifies 2.1x per task, never `max`** (45.6% at $44.70 vs `xhigh`'s 49.1% at $14.19 on Anthropic's FrontierCode curve — the worst inverted top rung measured so far; `high` matches Opus 5.5’s best for half the cost). Anthropic's own guidance: start on Opus 5.5, escalate here when Opus at higher effort misses. Astra keeps coding-agent efficiency and rides the Codex quota — prefer it where profiles tie. **Watchlist: Gemini 4 Carbon** (v5 60, best-ever Omniscience; Fairwind-only, not routable). Brief: `research/claude-mythos-5-2.md`.
 8. **GPT-6.1 Sol: the OpenAI workhorse.** Bounded agentic coding/terminal/browser with external verification; 5.6-Sol trust gates carry (no METR, self-graded alignment). No `off`; pin effort (vendor DeepSWE non-monotone: `high` > `xhigh`/`max`). **Challenger: 6.1 Terra** (51 at half the sticker, $0.26/task at `high`; the 5.6-Terra rejection doesn't carry) — neutral coding reads pending.
 9. **MiniMax M3 is never a coding agent.** Verification/librarian work (abstention = precision-over-recall) + cheap multimodal only. **M3.1 Flash does not inherit the seat** (93% hallucinate-when-wrong); unseated cheap agentic challenger.
-10. **Match thinking level to stakes, not to model.** Low-stakes stays `low`/`medium`; hard coding/review escalate to `xhigh`/`max`. Don't pin `max` globally — the top rung measured flat-to-inverted on Opus 5.5, Sonnet 5.5, and 6.1 Sol's own launch curves.
+10. **Match thinking level to stakes, not to model.** Low-stakes stays `low`/`medium`; hard coding/review escalate to `xhigh`/`max`. Don't pin `max` globally — the top rung measured flat-to-inverted on Opus 5.5, Sonnet 5.5, 6.1 Sol's own launch curves, and hardest on Fable 5.2 (`max` 45.6% at $44.70/task vs `xhigh` 49.1% at $14.19).
 
 ## Thinking levels
 
@@ -59,14 +61,14 @@ pi levels: `off`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max` — set in settin
 | Qwen3.8-Max | full (`off`→`none` verified) | **`xhigh`** | Pin down on cheap work |
 | MiniMax M3 | `low`/`medium`/`high` | — | M3.1 Flash: raw route verifies `none`; `low` is NOT the lean gear (`medium` is) |
 | Opus 5.5 / Sonnet 5.5 | five levels, no thinking-off | Opus `medium`; Sonnet `high` API / `medium` CC | Pin it. Sonnet `max` = token furnace (193K out/task; 20-22x `medium` for identical scores) |
-| Mythos 5.1 | five levels, no off | `high` | 6.2s vs 131s TTFT `low`→`max` |
+| Mythos 5.2 | five levels, no off | `high` (API); apps/Code `medium` | Never `max` on this seat — `xhigh` is the peak and costs 3x less |
 | Astra / 6.1 Sol | `low`→`max`, no `off` | **`low` (gateway)** | Pin it. 6.1 Sol vendor DeepSWE peaked at `high` |
 
 ## Cyber safeguards & prompt framing
 
 Frontier models ship safety layers that block offensive cyber and over-trigger on legitimate defensive work — classifiers read surface keywords, not intent. Specifics per model live in the briefs; the operational rules:
 
-- **Route known cyber/bio work directly at the target**, don't dance with classifiers: Opus 5 for known bio/cyber (the fallback target, half the cost); CVP grant covers Opus 5.5 / Sonnet 5.5 / Mythos 5.1 with tier-tuned classifiers (internal work on our own code/infra only — no productization, no general offensive work). OpenAI: Critical-threshold models gate exploit capability behind Trusted Access/Daybreak; Sol's "retry on lower-capability models" is the escape hatch.
+- **Route known cyber/bio work directly at the target**, don't dance with classifiers: Opus 5 for known bio/cyber (the fallback target, half the cost); CVP grant covers Opus 5.5 / Sonnet 5.5 / Mythos 5.2 with tier-tuned classifiers (internal work on our own code/infra only — no productization, no general offensive work). OpenAI: Critical-threshold models gate exploit capability behind Trusted Access/Daybreak; Sol's "retry on lower-capability models" is the escape hatch.
 - **Frame defensive work defensively.** Lead with authorization + scope + goal + output boundary; "review this code for robustness issues" not "find vulnerabilities"; ask for remediation, not payloads; split discovery from validation; don't ask Claude models to transcribe reasoning (separate `reasoning_extraction` refusal); keep system prompts short and non-contradictory; if a session gets flagged, start clean — the trigger phrase stays in context.
 - **Genuinely offensive work is policy-gated, not prompt-tunable.** Use the trusted-access path.
 
@@ -108,11 +110,15 @@ Frontier models ship safety layers that block offensive cyber and over-trigger o
 
 **Claude Sonnet 5 / Opus 5** — superseded; Sonnet 5 is 5.5's cyber-fallback target, Opus 5 is the bio/known-cyber direct route. Records: `research/sonnet-5.md`, `research/claude-opus-5.md`.
 
-**Claude Mythos 5.1** — juggernaut #1 on our CVP access (404s outside the grant — never hardcode in shared configs). Same weights/price as GA Claude 5.1, fewer cyber/bio false positives, no history-edit 400. Still returns refusals outside the grant. Brief: `research/claude-mythos-5-1.md`.
+**Claude Mythos 5.2** — juggernaut #1 on our CVP access (404s outside the grant — never hardcode in shared configs). Same weights as Fable 5.2 at $8/$40; TB-Science 52.6 → 74.6 and CVE Rediscovery 78.3 → 89.6 are the rows that changed what the seat is for; fewer safeguard false positives than 5.1; no history-edit 400. **Not a drop-in for harnesses:** prefix check is universal now, only 5.2 models read 5.2 thinking blocks (no mid-session downgrade), the `computer_20251124` tool 400s off Bedrock, the advisor must be 5.2-tier, and ZDR needs explicit authorization (the 5.1 bridge is gone). `max` is a $44.70/task rung that scores below `xhigh`. Still returns refusals outside the grant. Brief: `research/claude-mythos-5-2.md`.
+
+**Claude Fable 5.2** — GA twin of Mythos 5.2, catalog-present but unregistered (`models.json` would need the same header override to route it). Same AA read, same price; its safeguards block most cyber-shaped work, which is the whole reason the Mythos seat exists. Use it outside our CVP credential. Brief: `research/claude-mythos-5-2.md`.
+
+**Claude Mythos 5.1** — superseded; still routable on the same credential and the fallback if a 5.2 route breaks. Record: `research/claude-mythos-5-1.md`.
 
 **Gemini 4 Argon** — the Google seat: quorum family #8 + the first verifier-seat candidate (AA-Omniscience 46, 4% hallucination — lowest ever measured). Local abstention probe before any verification routing. No brief yet.
 
-**Gemini 4 Carbon** — watchlisted juggernaut. AA #1 (60), best-ever Omniscience (54, 11%). Fairwind-program-only; not routable. Watch: GA date, pricing, coding rows.
+**Gemini 4 Carbon** — watchlisted juggernaut. AA 60 (no longer the top score; Fable 5.2's 65 leads), held best-ever Omniscience (54, 11%) until 5.2's 67. Fairwind-program-only; not routable. Watch: GA date, pricing, coding rows.
 
 **Grok 4.6** — no seat (xAI excluded). Re-eval triggers + reference numbers: `research/grok-4p6.md`.
 
@@ -125,6 +131,8 @@ The caps are intentional. The GPT-5.6/6.x family degrades badly at its full ~1M 
 Full records in `research/`: `gpt-5.5`, `gpt-5.4-mini`, `claude-opus-4-8`, `kimi-k2p7-code`, `glm-5p2`, `deepseek-v4-flash-0731`, `deepseek-v4-pro-0813` (94.1% hallucination — never a verifier), `gpt-6-sol`, `muse-glimmer-30b` (rejected; real niche is local always-on, untested), `gpt-5.6-terra` (rejected, Pareto-dominated — note this is 5.6 Terra only; 6.1 Terra is a different model).
 
 ## Changelog
+
+- *2026-11-09:* **Mythos 5.2 / Fable 5.2** (launch day). Mythos 5.2 takes the juggernaut seat; 5.1 demoted to routable fallback. AA cells re-read on v5.0.1 — **Fable 5.1 drops 65.7† → 49**, so the guide's inherited Mythos number was a version artifact, not a frontier claim. New brief: `research/claude-mythos-5-2.md`. Registered `claude-mythos-5-2` in `models.json` with a `user-agent` override (pi 1.5.1 sends `claude-cli/2.1.280`; Anthropic requires ≥2.1.290 for both 5.2 models).
 
 - *2026-11-04:* **Condensed the doc to synthesis-only** (Matt: the teardown narration was excessive) — findings logs and vendor methodology detail moved to `research/` briefs + git history. Same day: v5.0.1 re-base (all AA cells re-read Nov 3-4); K3.1 Pro takes the Moonshot seat (K3 superseded, Ember-1 demoted); GLM 5.3 Flash rejected + GLM 5.3 nominal (Matt); added Haiku 5.5, 6.1 Terra, Gemini 4 Argon (Google = quorum family #8 + verifier candidate), Gemini 4 Carbon (watchlisted). New brief: `research/kimi-k3p1-pro.md`.
 - *2026-10-23:* Ember-1 permanence confirmed (Matt); M3.1 Flash added (unseated challenger). Briefs: `research/ember-1.md`, `research/minimax-m3p1-flash.md`.

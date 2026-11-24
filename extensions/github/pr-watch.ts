@@ -630,7 +630,7 @@ export class PrWatchRegistry {
     const ids = new Set(entry.record.self_reviews ?? []);
     ids.add(reviewId);
     entry.record.self_reviews = [...ids].slice(-100);
-    entry.record.cursor.reviews = Math.max(entry.record.cursor.reviews, reviewId);
+    // Do not advance the cursor: earlier reviews can contain unread feedback.
     this.persist(entry);
   }
 

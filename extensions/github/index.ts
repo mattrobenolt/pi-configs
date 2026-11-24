@@ -2061,6 +2061,12 @@ export default function githubExtension(pi: ExtensionAPI) {
     const start = prWatches.touch({ repo: params.repo, number }, cursor);
     if (params.action === "submit" && typeof details.review?.id === "number") {
       prWatches.markSelfReview(params.repo, number, details.review.id);
+    } else if (
+      (params.action === "comment" || params.action === "reply") &&
+      typeof details.comment?.pull_request_review_id === "number"
+    ) {
+      // GitHub creates a review event for standalone inline comments and replies.
+      prWatches.markSelfReview(params.repo, number, details.comment.pull_request_review_id);
     }
     if (start.created) {
       appendResultText(result, `Watching #${number} for replies and new feedback.`);

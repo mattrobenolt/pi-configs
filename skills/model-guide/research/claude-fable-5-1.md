@@ -1,8 +1,8 @@
 # Claude Fable 5.1 — Evidence Brief
 
 **pi ID:** `anthropic/claude-fable-5-1`
-**Status in pi:** **archived — not routed.** The active Claude juggernaut is Mythos 5.1 (`research/claude-mythos-5-1.md`); this brief is kept only as the shared Claude 5.1 capability record.
-**Brief posture:** launch-week evidence, archived after the 2026-10-19 roster removal. Family-level evidence carries as priors for Mythos, flagged where unmeasured.
+**Status in pi:** **superseded by Fable 5.2** (2026-11-09, `research/claude-mythos-5-2.md`) and archived — never routed. The active Claude juggernaut is Mythos 5.2; this brief is kept only as the Claude 5.1-generation capability record.
+**Brief posture:** launch-week evidence, archived after the 2026-10-19 roster removal. Family-level evidence carries as priors for later generations, flagged where unmeasured.
 
 ---
 

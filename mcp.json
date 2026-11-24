@@ -6,7 +6,8 @@
     },
     "playwright": {
       "command": "~/.pi/agent/scripts/playwright-mcp",
-      "description": "Playwright browser automation: navigate pages, click, type, fill forms, read accessibility snapshots, take screenshots"
+      "description": "Playwright browser automation: navigate pages, click, type, fill forms, read accessibility snapshots, take screenshots",
+      "enabled": false
     },
     "buildkite": {
       "url": "https://mcp.buildkite.com/mcp"

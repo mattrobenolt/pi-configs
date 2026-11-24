@@ -1,87 +1,45 @@
 # Term
 
-The `term` tool owns a private Zellij workspace for each Pi session. Bash and Zsh support tracked shell commands.
+The `term` tool runs programs in Rex terminal panes. Use it for programs that outlive a tool call or need a TTY: dev servers, watchers, log tails, REPLs, and TUIs. Use bash for one-shot commands, including slow builds and test suites.
 
-## Shell commands
+The first `start` opens a background tab named `pi: term` in the Rex session that runs pi. Later panes split inside that tab. If pi does not run inside Rex, the tool creates a Rex session with the label `pi-term`.
 
-Use `run` for shell commands.
-
-```json
-{ "action": "run", "name": "build", "text": "pnpm check", "timeoutMs": 30000 }
-```
-
-The first call creates an interactive shell. Later calls preserve its directory and environment. The `cwd` parameter applies only to a new terminal.
-
-A prompt hook records the exit status in a private file. Completion survives Ctrl-C and the loss of markers from scrollback. The tool retains only the latest command for each terminal.
-
-The tracker owns the `__pi_term_*` names. Commands that replace prompt hooks can disable completion tracking. Terminal output can contain text from background processes.
-
-If a run times out, use `wait` with the same name.
+## Actions
 
 ```json
-{ "action": "wait", "name": "build", "timeoutMs": 30000 }
+{"action":"start","name":"web","command":"pnpm dev","cwd":"app"}
+{"action":"wait","name":"web","pattern":"ready on"}
+{"action":"read","name":"web"}
+{"action":"send","name":"web","keys":["ctrl+c"]}
+{"action":"stop","name":"web"}
+{"action":"list"}
 ```
 
-A timeout does not stop the command. A second run fails while the previous command remains incomplete. `interrupt` sends Ctrl-C. `kill` closes the terminal.
+- `start` runs `command` through `sh -c` inside `direnv exec`, so the program gets the project environment. Without `command`, the pane runs an interactive login shell.
+- `read` returns output since the last `read` or `wait`. `view: "tail"` returns the last lines. `view: "screen"` returns the visible screen and is the default for full-screen programs.
+- `send` types `text` exactly, optionally presses Enter, then presses `keys` in Rex key syntax.
+- `wait` waits for `pattern` in unread output, or for the program to exit when `pattern` is absent. Patterns are literal unless `regex` is true. A timeout leaves the program running.
 
-Tracked timeouts and progress updates show only output after the current command start marker. They omit prior scrollback and tracker input. If the start marker is absent, they omit ambiguous output. `read` still exposes raw terminal history.
+`wait` does not poll for exits. The tool keeps one `rex events` subscription per session, so an exit resolves within milliseconds of the program ending. A status check every two seconds backs up a missed event or a dropped stream.
 
-## Dedicated processes and raw input
+Rex reports no event when output changes, so a `wait` with a pattern reads output per tick: 100 ms at first, backing off to 500 ms. Without a pattern, a wait reads nothing until it ends.
 
-Use `ensure` with startup argv for dedicated processes.
+- `stop` sends Ctrl-C, waits up to two seconds, and closes the pane.
+- `list` shows every pane in the Rex session.
 
-```json
-{"action":"ensure","name":"server","command":["node","server.js"]}
-{"action":"wait","name":"server","pattern":"Listening on port"}
-```
+`name` also accepts the label or block ID of any pane in the session, including panes that the user opened.
 
-Use `send` for raw input to a program or REPL.
+## Behavior
 
-```json
-{ "action": "send", "name": "repl", "text": "print(1 + 1)", "enter": true }
-```
+The tool types nothing into a pane except the input that the agent sends. Panes stay open after the program exits, so the final output and exit status remain available until `stop`. Shells and REPLs echo typed text, so a `wait` pattern can match the echo. Use an anchored regex, such as `^42$`, to match only the result.
 
-`send` does not track command completion. A process terminal defaults to an exit wait. An untracked interactive shell requires an explicit wait condition.
-
-The default shell profile is `clean`. `shellProfile: "default"` loads the normal shell configuration. `closeOnExit: true` discards final output and exit status.
-
-## Output waits
-
-A `pattern` selects an output wait. Patterns match literal text by default. Explicit regex mode uses JavaScript multiline syntax.
-
-```json
-{ "action": "wait", "name": "server", "pattern": "^READY$", "matchMode": "regex" }
-```
-
-Output waits search the complete scrollback, including old output and command echo. The result includes match evidence outside the returned tail. Silence indicates inactivity, not completion.
-
-Wait outcomes are explicit:
-
-- `matched`: the output condition was met.
-- `exited`: the process or tracked command finished.
-- `exited_without_match`: the process finished without the requested output or silence condition.
-- `silent`: the terminal met the quiet interval.
-- `timed_out`: the deadline expired. The process continues.
-- `missing`: the pane disappeared. The tool cannot recover its final output or status.
-
-A nonzero exit retains its numeric status and marks the tool result as an error. `conditionMet` distinguishes completion from early exit.
-
-## Reads and backend failures
-
-Delta reads accept `limit` and retain unread lines. They also detect changes to partial lines. The tool caps terminal output at 2000 lines or 50KB. A truncated response includes `fullOutputPath`.
-
-Read-only queries retry three times after invalid responses. Mutations never retry automatically. Unconfirmed creations remain registered for adoption instead of another process launch.
-
-Session changes and shutdown close the workspace and remove temporary files. Output artifacts do not survive those events.
+When the pi session ends, the tool closes the panes that it started. Panes that the user opened stay open.
 
 ## Tests
 
-Run the checks from the repository root.
-
 ```sh
-nix develop --command pnpm --filter term-extension test
-nix develop --command pnpm --filter term-extension test:integration
-nix develop --command pnpm check
+pnpm --filter term-extension test
+TERM_INTEGRATION=1 pnpm --filter term-extension test:integration
 ```
 
-The dev shell supplies Zellij and Python. The integration suite creates and removes its own workspace.
+The integration battery needs a running Rex server. It opens panes in the Rex session that holds `$REX_BLOCK` and closes them afterward.

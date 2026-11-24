@@ -1,7 +1,7 @@
 # Claude Mythos 5.1 — Evidence Brief
 
 **pi ID:** `anthropic/claude-mythos-5-1`
-**Status in pi:** preferred Claude juggernaut on our access — the trusted-access Claude 5.1 model. Added 2026-10-19 after PlanetScale's CVP grant was provisioned.
+**Status in pi:** **superseded by Mythos 5.2** (2026-11-09, `research/claude-mythos-5-2.md`) — kept as the still-routable fallback and as the 5.1-generation record. Added 2026-10-19 after PlanetScale's CVP grant was provisioned.
 **Brief posture:** access/identity add. The shared Claude 5.1 capability evidence carries in full; this brief records only the differences and the access mechanics.
 
 ---
@@ -44,7 +44,7 @@ The TB4 60.9-vs-55.8 delta is the cleanest published safeguard-tax number in the
 
 ## 5. Neutral evals
 
-- **No separate same-version Mythos read.** Treat capability as the GA Claude 5.1's: AA Intelligence Index **65.7** (max with default fallback) — #1 on the 2026-09-03 v4.1.1 read ([AA Intelligence Index](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index)). AA measured the GA model, whose fallback served ~4% of output tokens; the scale does not support claiming a distinct Mythos score.
+- **No separate same-version Mythos read.** Treat capability as the GA Claude 5.1's: AA Intelligence Index **49** on v5.0.1 (the **65.7** figure quoted at add time was a 2026-09-03 v4.1.1 read — never compare it to the v5 cells in the guide). AA measured the GA model, whose fallback served ~4% of output tokens; the scale does not support claiming a distinct Mythos score.
 - DeepSWE 67.4 on Anthropic's chart (their run) vs Claude 5's 69.9 ±4 — within noise, no upgrade signal. Same as the GA Claude 5.1.
 - No vals.ai / LMArena / METR / Latch Mythos-specific entries at add time.
 - BenchLM aggregate 82.7/100 (#1 of 229) is the GA Claude 5.1 figure; the system card is shared, so the underlying rows apply, but don't relabel it a Mythos measurement.

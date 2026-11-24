@@ -2,413 +2,231 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
-  truncateHead,
   truncateTail,
 } from "@earendil-works/pi-coding-agent";
 import { StringEnum, Type, type Static } from "@mattrobenolt/pi-core/schema";
 import { Text } from "@earendil-works/pi-tui";
+import { spawn } from "node:child_process";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import {
-  checkAbort,
-  commandCompletion,
-  commandOutput,
-  commandStatus,
-  commonPrefix,
-  createdPaneId,
-  DeadlineReached,
-  delay,
-  enqueue,
-  findExecutable,
-  linesOf,
-  outputMatcher,
-  paneId,
-  parsePanes,
-  remainingTime,
-  shellKind,
-  trackedCommand,
-  withinDeadline,
-  type OutputMatch,
-  type PaneInfo,
-} from "./core.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { cursorAt, launchCommand, linesOf, outputMatcher, unread, type Cursor } from "./core.ts";
+import { createExitWatcher, type ExitInfo, type ExitWatcher } from "./events.ts";
 
-const Actions = [
-  "list",
-  "ensure",
-  "run",
-  "resize",
-  "send",
-  "keys",
-  "read",
-  "wait",
-  "interrupt",
-  "kill",
-] as const;
-const WaitConditions = ["command", "exit", "output", "silence"] as const;
-const Outcomes = [
-  "listed",
-  "created",
-  "existing",
-  "resized",
-  "sent",
-  "interrupted",
-  "read",
-  "matched",
-  "exited",
-  "exited_without_match",
-  "silent",
-  "timed_out",
-  "missing",
-  "killed",
-] as const;
+const Actions = ["start", "read", "send", "wait", "stop", "list"] as const;
+const Views = ["new", "tail", "screen"] as const;
 
 const TermParams = Type.Object({
-  action: StringEnum(Actions, {
-    description: "Action. Use run for shell commands and send for raw program input.",
-  }),
+  action: StringEnum(Actions, { description: "Action." }),
   name: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 128,
-      description: "Terminal name. Required except for list.",
-    }),
-  ),
-  cwd: Type.Optional(Type.String({ description: "Working directory for a new terminal." })),
-  command: Type.Optional(
-    Type.Array(Type.String(), {
-      minItems: 1,
-      description: "For ensure: startup argv. Omit for an interactive shell.",
-    }),
-  ),
-  shell: Type.Optional(
-    Type.String({
-      description: "Interactive shell path or name. Default: $SHELL, then zsh or bash.",
-    }),
-  ),
-  shellProfile: Type.Optional(
-    StringEnum(["default", "clean"] as const, {
-      description: "Shell profile. Default: clean. default loads the normal shell configuration.",
-    }),
-  ),
-  closeOnExit: Type.Optional(
-    Type.Boolean({
       description:
-        "For ensure: remove the pane on exit. This discards output and exit status. Default: false.",
+        "Terminal name. Also accepts the label or ID of any pane in this Rex session. Required except for list.",
     }),
   ),
-  width: Type.Optional(
-    Type.String({ description: "Pane width, such as '120' or '90%'. Default: '100%'." }),
+  command: Type.Optional(
+    Type.String({
+      description:
+        "For start: shell command to run, such as 'pnpm dev'. Omit for an interactive shell.",
+    }),
   ),
-  height: Type.Optional(
-    Type.String({ description: "Pane height, such as '30' or '100%'. Default: '100%'." }),
+  cwd: Type.Optional(Type.String({ description: "For start: working directory." })),
+  view: Type.Optional(
+    StringEnum(Views, {
+      description:
+        "For read. new: output since the last read or wait. tail: last lines. screen: the visible screen. Default: screen for full-screen programs, otherwise new.",
+    }),
   ),
-  x: Type.Optional(Type.String({ description: "Horizontal pane position. Default: '0'." })),
-  y: Type.Optional(Type.String({ description: "Vertical pane position. Default: '0'." })),
-  text: Type.Optional(
-    Type.String({ description: "For run: shell command. For send: raw input text." }),
+  lines: Type.Optional(
+    Type.Integer({ minimum: 1, description: "For read view=tail: line count. Default: 100." }),
   ),
-  enter: Type.Optional(
-    Type.Boolean({ description: "For send: append Enter. run always submits the command." }),
-  ),
+  text: Type.Optional(Type.String({ description: "For send: text to type, sent exactly." })),
+  enter: Type.Optional(Type.Boolean({ description: "For send: press Enter after text." })),
   keys: Type.Optional(
     Type.Array(Type.String(), {
       minItems: 1,
-      description: "For keys: key names, such as ['Ctrl c'].",
-    }),
-  ),
-  inputMode: Type.Optional(
-    StringEnum(["paste", "write_chars"] as const, {
-      description: "For send: paste or write_chars. Default: write_chars.",
-    }),
-  ),
-  mode: Type.Optional(
-    StringEnum(["screen", "scrollback", "delta"] as const, {
-      description:
-        "Read mode. Default: scrollback. Delta returns changed lines and accepts limit only.",
-    }),
-  ),
-  offset: Type.Optional(
-    Type.Integer({ minimum: 1, description: "For read: first line, indexed from 1." }),
-  ),
-  limit: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description:
-        "Maximum returned lines. Read default: 120. Delta reads consume only these lines.",
-    }),
-  ),
-  tail: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description: "Return the last N lines. Not valid for delta reads.",
-    }),
-  ),
-  ansi: Type.Optional(
-    Type.Boolean({
-      description: "For read: preserve ANSI escapes. Wait patterns always use plain text.",
-    }),
-  ),
-  waitFor: Type.Optional(
-    StringEnum(WaitConditions, {
-      description:
-        "Wait condition. Default: output with pattern, command after run, otherwise exit. Silence does not prove command completion.",
+      description: "For send: keys to press after text, such as ['ctrl+c'], ['up', 'enter'].",
     }),
   ),
   pattern: Type.Optional(
     Type.String({
       minLength: 1,
-      maxLength: 2048,
       description:
-        "Literal output text. This selects an output wait. Use matchMode: regex for regular expressions.",
+        "For wait: text to wait for in new output. Without a pattern, wait waits for the program to exit.",
     }),
   ),
-  matchMode: Type.Optional(
-    StringEnum(["literal", "regex"] as const, {
-      description:
-        "Output match mode. Default: literal. Regex uses JavaScript multiline syntax without slash delimiters.",
-    }),
+  regex: Type.Optional(
+    Type.Boolean({ description: "For wait: treat pattern as a JavaScript regex (multiline)." }),
   ),
   timeoutMs: Type.Optional(
     Type.Integer({
       minimum: 1,
-      description:
-        "For run/wait: wait timeout in milliseconds. Default: 30000. Timeout does not stop the process.",
+      description: "For wait: timeout. Default: 30000. A timeout leaves the program running.",
     }),
-  ),
-  idleMs: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description: "For silence waits: required quiet period. Default: 2000 milliseconds.",
-    }),
-  ),
-  pollMs: Type.Optional(
-    Type.Integer({
-      minimum: 50,
-      description: "For run/wait: poll interval. Default: 500 milliseconds.",
-    }),
-  ),
-  restart: Type.Optional(
-    Type.Boolean({ description: "For ensure: replace an existing terminal. Default: false." }),
   ),
 });
 
 type Params = Static<typeof TermParams>;
-type Outcome = (typeof Outcomes)[number];
-type WaitCondition = (typeof WaitConditions)[number];
 
-const TermOutput = Type.Object(
-  {
-    action: StringEnum(Actions),
-    outcome: StringEnum(Outcomes),
-    workspace: Type.String(),
-    name: Type.Optional(Type.String()),
-    paneId: Type.Optional(Type.String()),
-    output: Type.String(),
-    message: Type.String(),
-    waitFor: Type.Optional(StringEnum(WaitConditions)),
-    conditionMet: Type.Optional(Type.Boolean()),
-    exitStatus: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
-    runId: Type.Optional(Type.String()),
-    matchedText: Type.Optional(Type.String()),
-    matchedLine: Type.Optional(Type.String()),
-    matchLine: Type.Optional(Type.Integer()),
-    fullOutputPath: Type.Optional(Type.String()),
-    truncated: Type.Boolean(),
-  },
-  { additionalProperties: true },
-);
+type Terminal = { name: string; blockId: string; owned: boolean; cursor: Cursor };
+type Status = { running: boolean; exitCode: number | null };
 
-type CommandRun = {
-  id: string;
-  marker: string;
-  statusPath: string;
-  exitStatus?: number;
-  output?: string;
-};
+const FLAVOR = "com.superlogical.terminal.shell";
+const WINDOW_LABEL = "pi: term";
+const SHELLS = /^(zsh|bash|sh|dash|fish|ksh|mksh|tcsh|nu|elvish)$/;
 
-type TerminalState = {
-  name: string;
-  paneId: string;
-  cwd: string;
-  command?: string[];
-  shellKind?: "bash" | "zsh" | "other";
-  closeOnExit: boolean;
-  createdAt: number;
-  deltaSnapshot: string[];
-  lastRun?: CommandRun;
-  width: string;
-  height: string;
-  x: string;
-  y: string;
-};
+class Missing extends Error {}
 
-type PendingCreation = { terminal: TerminalState; before: Set<string> };
-type Queue = { tail: Promise<void> };
-type Workspace = {
-  name: string;
-  terminals: Map<string, TerminalState>;
-  pending: Map<string, PendingCreation>;
-  temporaryPaths: Set<string>;
-  commands: Queue;
-  mutations: Queue;
-  initialization?: Promise<void>;
-  ioDirectory?: Promise<string>;
-};
-
-function shortId(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function requireName(params: Params): string {
-  if (!params.name?.trim()) throw new Error(`Action ${params.action} requires name.`);
-  return params.name.trim();
-}
-
-function requireText(params: Params): string {
-  if (typeof params.text !== "string") throw new Error(`Action ${params.action} requires text.`);
-  return params.text;
-}
-
-function geometry(params: Params, existing?: TerminalState) {
-  const size = {
-    width: params.width?.trim() || existing?.width || "100%",
-    height: params.height?.trim() || existing?.height || "100%",
-    x: params.x?.trim() || existing?.x || "0",
-    y: params.y?.trim() || existing?.y || "0",
-  };
-  for (const [name, value] of Object.entries(size)) {
-    const percent = value.endsWith("%");
-    const number = Number(percent ? value.slice(0, -1) : value);
-    const minimum = name === "x" || name === "y" ? 0 : 1;
-    if (!/^\d+%?$/.test(value) || number < minimum || number > (percent ? 100 : 65535)) {
-      throw new Error(
-        `The ${name} value ${value} is invalid. Use a pane size from 1 to 65535, or a percentage from 1% to 100%. Positions can be zero.`,
-      );
-    }
+async function onPath(name: string): Promise<boolean> {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const ok = await fs.access(path.join(dir, name), constants.X_OK).then(
+      () => true,
+      () => false,
+    );
+    if (ok) return true;
   }
-  return size;
+  return false;
 }
-
-function preview(stdout: string, stderr: string): string {
-  return [stdout.trim(), stderr.trim()].filter(Boolean).join("\n\n") || "<no output>";
-}
-
-function cleanOutput(output: string): string {
-  const lines = linesOf(output);
-  let start = 0;
-  while (lines[start]?.startsWith("direnv: ")) start++;
-  while (lines[start] === "") start++;
-  return lines.slice(start).join("\n");
-}
-
-function terminalInfo(terminal: TerminalState, pane?: PaneInfo) {
-  return {
-    name: terminal.name,
-    paneId: terminal.paneId,
-    cwd: terminal.cwd,
-    command: terminal.command ?? null,
-    createdAt: terminal.createdAt,
-    width: terminal.width,
-    height: terminal.height,
-    x: terminal.x,
-    y: terminal.y,
-    closeOnExit: terminal.closeOnExit,
-    status: pane ? (pane.exited ? "exited" : "running") : "missing",
-    exitStatus: pane?.exit_status ?? null,
-    lastRunId: terminal.lastRun?.id ?? null,
-  };
-}
-
-function selectLines(lines: string[], params: Pick<Params, "offset" | "limit" | "tail">) {
-  const count = params.tail ?? params.limit ?? 120;
-  const start =
-    params.offset !== undefined
-      ? Math.min(lines.length, params.offset - 1)
-      : Math.max(0, lines.length - count);
-  const end = Math.min(lines.length, start + count);
-  return {
-    output: lines.slice(start, end).join("\n"),
-    startLine: end > start ? start + 1 : 0,
-    endLine: end > start ? end : 0,
-    totalLines: lines.length,
-    hasMoreBefore: start > 0,
-    hasMoreAfter: end < lines.length,
-  };
-}
-
-function matchEvidence(match: OutputMatch) {
-  const matchedText = truncateHead(match.matchedText, { maxBytes: 2048, maxLines: 4 }).content;
-  const index = match.matchedLine.indexOf(match.matchedText.split("\n")[0]);
-  const start = Math.max(0, index - 160);
-  const line = match.matchedLine.slice(start);
-  const excerpt = truncateHead(line, { maxBytes: 2560, maxLines: 4 });
-  return {
-    matchedText,
-    matchedLine: `${start ? "…" : ""}${excerpt.content}${excerpt.truncated ? "…" : ""}`,
-    matchLine: match.matchLine,
-  };
-}
-
-const BOOTSTRAP = `import os, pty, fcntl, termios, struct, subprocess, time, select, sys
-session, cols, rows = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-master, slave = pty.openpty()
-p = None
-captured = bytearray()
-try:
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
-    env = dict(os.environ, TERM='xterm-256color')
-    p = subprocess.Popen(['zellij', 'attach', session], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
-    os.close(slave)
-    slave = None
-    deadline = time.monotonic() + 1.5
-    while time.monotonic() < deadline:
-        if select.select([master], [], [], 0.05)[0]:
-            try:
-                captured.extend(os.read(master, 65536))
-            except OSError:
-                break
-        if p.poll() is not None:
-            break
-    if p.poll() is not None:
-        raise RuntimeError('Zellij attach exited before workspace resize: ' + captured[-2048:].decode(errors='replace'))
-finally:
-    if p is not None and p.poll() is None:
-        p.terminate()
-        try:
-            p.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-    if slave is not None:
-        os.close(slave)
-    os.close(master)
-`;
 
 export default function (pi: ExtensionAPI) {
-  let workspace: Workspace | undefined;
+  const terminals = new Map<string, Terminal>();
+  const eventStreams = new Map<string, ExitWatcher>();
+  let sessionId: string | undefined;
+  let windowId: string | undefined;
 
-  function getWorkspace(): Workspace {
-    workspace ??= {
-      name: `pt-${shortId()}`,
-      terminals: new Map(),
-      pending: new Map(),
-      temporaryPaths: new Set(),
-      commands: { tail: Promise.resolve() },
-      mutations: { tail: Promise.resolve() },
-    };
-    return workspace;
+  // A wait subscribes to child exits instead of polling for them.
+  function events(id: string) {
+    let stream = eventStreams.get(id);
+    if (!stream) {
+      stream = createExitWatcher(() =>
+        spawn("rex", ["events", "-s", id, "--json"], { stdio: ["ignore", "pipe", "ignore"] }),
+      );
+      eventStreams.set(id, stream);
+    }
+    return stream;
+  }
+
+  async function rex(args: string[], signal?: AbortSignal): Promise<string> {
+    const result = await pi.exec("rex", args, { signal, timeout: 15_000 });
+    if (result.code === 0) return result.stdout;
+    const message = (result.stderr || result.stdout).trim();
+    if (/code=(not_found|session_not_found)/.test(message)) throw new Missing(message);
+    throw new Error(`rex ${args.slice(0, 3).join(" ")} failed: ${message}`);
+  }
+
+  async function session(signal?: AbortSignal): Promise<string> {
+    if (sessionId) return sessionId;
+    if (process.env.REX_SESSION) return (sessionId = process.env.REX_SESSION);
+    // Rex no longer sets REX_SESSION. whoami resolves the session from REX_BLOCK
+    // and works on both sides of that change, unlike passing a block to -s.
+    if (process.env.REX_BLOCK) {
+      const own = JSON.parse(await rex(["whoami", "--json"], signal)) as { session_id?: string };
+      if (own.session_id) return (sessionId = own.session_id);
+    }
+    // pi is not running inside Rex. Put terminals in a session the user can attach to.
+    const created = JSON.parse(
+      await rex(["api", "call", "session.create", JSON.stringify({ label: "pi-term" })], signal),
+    );
+    return (sessionId = created.session_id as string);
+  }
+
+  async function api(method: string, body: object, signal?: AbortSignal) {
+    const out = await rex(
+      ["api", "call", "-s", await session(signal), method, JSON.stringify(body)],
+      signal,
+    );
+    return out.trim() ? JSON.parse(out) : null;
+  }
+
+  function call(blockId: string, method: string, args: object = {}, signal?: AbortSignal) {
+    return api("block.method", { block_id: blockId, method, args }, signal);
+  }
+
+  async function processInfo(t: Terminal, signal?: AbortSignal) {
+    return (await call(t.blockId, "process", {}, signal)) ?? {};
+  }
+
+  async function status(t: Terminal, signal?: AbortSignal): Promise<Status> {
+    const exit = (await processInfo(t, signal)).last_exit;
+    return exit ? { running: false, exitCode: exit.exit_code } : { running: true, exitCode: null };
+  }
+
+  async function content(t: Terminal, signal?: AbortSignal): Promise<string[]> {
+    const out = await call(t.blockId, "format", { unwrap: true }, signal);
+    return linesOf(out?.content ?? "");
+  }
+
+  async function sessionBlocks(signal?: AbortSignal) {
+    const out = await api("session.list_blocks", {}, signal);
+    return (out?.blocks ?? []) as { block_id: string; label?: string; window_id?: string }[];
+  }
+
+  async function resolve(name: string, signal?: AbortSignal): Promise<Terminal> {
+    const known = terminals.get(name);
+    if (known) return known;
+    const blocks = await sessionBlocks(signal);
+    const matches = blocks.filter(
+      (b) => b.block_id === name || b.label === name || b.block_id.endsWith(name),
+    );
+    if (matches.length !== 1)
+      throw new Error(
+        matches.length
+          ? `${name} matches ${matches.length} panes. Use a block ID from list.`
+          : `No terminal named ${name}. Use start to create one, or list to see panes.`,
+      );
+    const t = { name, blockId: matches[0].block_id, owned: false, cursor: cursorAt([]) };
+    terminals.set(name, t);
+    return t;
+  }
+
+  async function place(name: string, options: object, signal?: AbortSignal): Promise<string> {
+    const block = { flavor: FLAVOR, label: name, options };
+    const blocks = await sessionBlocks(signal);
+    const ours = [...terminals.values()].filter((t) => t.owned).map((t) => t.blockId);
+    const anchor = blocks
+      .filter((b) => b.window_id && b.window_id === windowId && ours.includes(b.block_id))
+      .at(-1);
+    if (anchor) {
+      const count = blocks.filter((b) => b.window_id === windowId).length;
+      const out = await api(
+        "session.new_split",
+        {
+          anchor_id: anchor.block_id,
+          direction: count % 2 ? "horizontal" : "vertical",
+          side: "after",
+          focus: false,
+          layout: { block },
+        },
+        signal,
+      );
+      return out.block_ids[0];
+    }
+    const out = await api(
+      "session.new_window",
+      { focus: false, window_label: WINDOW_LABEL, layout: { block } },
+      signal,
+    );
+    windowId = out.window_id;
+    return out.block_ids[0];
+  }
+
+  async function close(t: Terminal) {
+    terminals.delete(t.name);
+    await api("block.close", { block_id: t.blockId }).catch(() => {});
   }
 
   async function cleanup() {
-    const state = workspace;
-    if (!state) return;
-    workspace = undefined;
-    await Promise.allSettled([state.commands.tail, state.mutations.tail]);
-    await pi.exec("zellij", ["kill-session", state.name], { timeout: 2000 }).catch(() => {});
-    await pi.exec("zellij", ["delete-session", state.name], { timeout: 2000 }).catch(() => {});
-    for (const dir of state.temporaryPaths)
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    for (const stream of eventStreams.values()) stream.stop();
+    eventStreams.clear();
+    const owned = [...terminals.values()].filter((t) => t.owned);
+    await Promise.allSettled(owned.map(close));
+    terminals.clear();
+    windowId = undefined;
+    sessionId = undefined;
   }
 
   pi.on("session_start", cleanup);
@@ -418,808 +236,267 @@ export default function (pi: ExtensionAPI) {
     name: "term",
     label: "Term",
     description: [
-      "Manage named terminals in a private Zellij workspace.",
-      "Use run with name and text for shell commands. It creates a shell if needed, preserves shell state, and tracks completion automatically.",
-      "After a run timeout, use wait with the same name. The command continues until completion or interruption.",
-      "Use ensure with command argv for a dedicated process, then wait for exit. Use send for raw REPL or program input.",
-      "A pattern selects an output wait and matches literal text by default. Use matchMode: regex for JavaScript multiline syntax.",
-      "Output waits search full scrollback, including old output and command echo. They are readiness checks, not command-completion checks.",
-      "Wait outcomes distinguish matched, exited, exited_without_match, silent, timed_out, and missing. Silence does not prove completion.",
-      "Output is capped at 2000 lines or 50KB. Truncated results include a fullOutputPath that remains available until session shutdown.",
+      "Run programs in visible Rex terminal panes that outlive a tool call or need a TTY: dev servers, watchers, log tails, REPLs, TUIs.",
+      "Do not use term for one-shot commands. Builds, tests, and scripts belong in bash, with a larger timeout if they are slow.",
+      "start opens a pane running command, or an interactive shell when command is omitted.",
+      "read returns new output since the last read or wait. Use view=screen for full-screen programs and view=tail for history.",
+      "send types text and presses keys. Shells and REPLs echo typed text, so a wait pattern can match the echo.",
+      "wait waits for a pattern in new output, or for the program to exit when no pattern is given.",
+      "stop interrupts the program and closes the pane. name also accepts any pane in this Rex session; list shows them.",
     ].join("\n"),
     promptSnippet:
-      "Use term run for persistent shell commands with automatic completion tracking. Use send for raw program input.",
+      "Use term for long-running or interactive programs (servers, REPLs, TUIs) in visible Rex panes. Use bash for one-shot commands.",
     parameters: TermParams,
-    outputSchema: TermOutput,
     renderCall(args, theme) {
       let text = theme.fg("toolTitle", theme.bold("term ")) + theme.fg("muted", args.action);
       if (args.name) text += " " + theme.fg("accent", args.name);
+      if (args.command) text += " " + theme.fg("dim", args.command.slice(0, 100));
       if (args.text) text += " " + theme.fg("dim", JSON.stringify(args.text.slice(0, 100)));
-      if (args.command) text += " " + theme.fg("dim", args.command.join(" ").slice(0, 100));
+      if (args.keys) text += " " + theme.fg("dim", args.keys.join(" "));
       if (args.pattern)
         text +=
-          " " + theme.fg("dim", `${args.matchMode ?? "literal"}:${JSON.stringify(args.pattern)}`);
+          " " + theme.fg("dim", `${args.regex ? "regex" : "text"}:${JSON.stringify(args.pattern)}`);
       return new Text(text, 0, 0);
     },
-    async execute(_id, params, signal, onUpdate, ctx) {
-      const state = getWorkspace();
-      let deadline: number | undefined;
-
-      // Serialize CLI calls, not wait loops. Mutations also serialize complete input sequences.
-      async function runCli(args: string[]) {
-        const callDeadline = deadline;
-        const job = enqueue(state.commands, async () => {
-          checkAbort(signal);
-          const result = await pi.exec("zellij", args, {
-            signal,
-            timeout: remainingTime(callDeadline),
-          });
-          checkAbort(signal);
-          if (callDeadline !== undefined) remainingTime(callDeadline);
-          return result;
-        });
-        return callDeadline === undefined ? job : withinDeadline(job, callDeadline, signal);
-      }
-
-      function checkResult(result: Awaited<ReturnType<typeof runCli>>, context: string) {
-        if (
-          result.code !== 0 ||
-          result.killed ||
-          /Session '.+' not found|There is no active session!/.test(result.stderr)
-        ) {
-          throw new Error(
-            `${context} failed (exit ${result.code}${result.killed ? ", killed" : ""}).\n${preview(result.stdout, result.stderr)}`,
-          );
-        }
-      }
-
-      async function mutation(args: string[], context: string) {
-        const result = await runCli(args);
-        checkResult(result, context);
-        return result;
-      }
-
-      // Only read-only queries are retried. A repeated mutation can duplicate a process.
-      async function query<T>(
-        args: string[],
-        context: string,
-        parse: (text: string) => T | Promise<T>,
-        prepare?: () => Promise<unknown>,
-      ): Promise<T> {
-        let failure = "";
-        for (let attempt = 0; attempt < 3; attempt++) {
-          checkAbort(signal);
-          remainingTime(deadline);
-          await prepare?.();
-          const result = await runCli(args);
-          try {
-            checkResult(result, context);
-            return await parse(result.stdout);
-          } catch (error) {
-            failure = `${String(error)}\nstdout/stderr: ${preview(result.stdout, result.stderr).slice(0, 4096)}`;
-          }
-          if (attempt < 2) await delay(50 * (attempt + 1), signal, deadline);
-        }
-        throw new Error(`${context} failed after 3 read attempts.\n${failure}`);
-      }
-
-      async function ensureWorkspace() {
-        if (!state.initialization) {
-          state.initialization = (async () => {
-            await mutation(
-              ["attach", "--create-background", state.name],
-              "Zellij workspace creation",
-            );
-            const python = await findExecutable("python3");
-            if (!python)
-              throw new Error(
-                "Workspace setup requires python3 on PATH. Add Python to the dev shell.",
-              );
-            const result = await pi.exec(python, ["-c", BOOTSTRAP, state.name, "160", "60"], {
-              signal,
-              timeout: 5000,
-            });
-            checkAbort(signal);
-            if (result.code !== 0 || result.killed)
-              throw new Error(`Workspace resize failed.\n${preview(result.stdout, result.stderr)}`);
-          })();
-          state.initialization.catch(() => {
-            state.initialization = undefined;
-          });
-        }
-        await state.initialization;
-      }
-
-      async function listPanes(): Promise<PaneInfo[]> {
-        await ensureWorkspace();
-        return query(
-          ["--session", state.name, "action", "list-panes", "--json"],
-          "Zellij pane query",
-          parsePanes,
-        );
-      }
-
-      async function findPane(terminal: TerminalState) {
-        return (await listPanes()).find((pane) => paneId(pane) === terminal.paneId);
-      }
-
-      function ioDirectory() {
-        state.ioDirectory ??= fs.mkdtemp(path.join(os.tmpdir(), "pi-term-io-")).then((dir) => {
-          state.temporaryPaths.add(dir);
-          return dir;
-        });
-        return state.ioDirectory;
-      }
-
-      async function completion(receipt: CommandRun, output: string) {
-        const marker = commandCompletion(output, receipt.marker);
-        if (marker) return marker;
-        // A receipt file survives scrollback rollover and background output after the prompt.
-        const exitStatus = await commandStatus(receipt.statusPath);
-        return exitStatus === undefined
-          ? null
-          : { exitStatus, output: commandOutput(output, receipt.marker) };
-      }
-
-      async function dump(terminal: TerminalState, full = true, ansi = false) {
-        const target = path.join(await ioDirectory(), `${shortId()}.txt`);
-        const args = [
-          "--session",
-          state.name,
-          "action",
-          "dump-screen",
-          "--pane-id",
-          terminal.paneId,
-          "--path",
-          target,
-        ];
-        if (full) args.push("--full");
-        if (ansi) args.push("--ansi");
-        try {
-          // A fresh file proves that the query ran. Empty CLI stdout cannot prove that.
-          return await query(
-            args,
-            `Zellij output query for ${terminal.name}`,
-            async () => cleanOutput(await fs.readFile(target, "utf8")),
-            () => fs.rm(target, { force: true }),
-          );
-        } finally {
-          await fs.rm(target, { force: true });
-        }
-      }
-
-      async function getTerminal(name: string) {
-        const terminal = state.terminals.get(name);
-        if (!terminal)
-          throw new Error(`Terminal ${name} does not exist. Use ensure or run to create it.`);
-        return terminal;
-      }
-
-      async function launchShell(cwd: string, command?: string[]) {
-        const direnv = await findExecutable("direnv");
-        const wrap = (argv: string[]) => (direnv ? [direnv, "exec", cwd, ...argv] : argv);
-        if (command) return { argv: wrap(command), kind: undefined };
-        const shell = params.shell
-          ? await findExecutable(params.shell)
-          : ((await findExecutable(process.env.SHELL || "zsh")) ??
-            (await findExecutable("zsh")) ??
-            (await findExecutable("bash")));
-        if (!shell)
-          throw new Error("No executable shell exists on PATH. Set shell to an executable path.");
-        const kind = shellKind(shell);
-        if (params.action === "run" && kind === "other")
-          throw new Error(
-            "run requires Bash or Zsh. Set shell to bash or zsh, or use ensure and send.",
-          );
-        if (params.shellProfile === "default" || kind === "other")
-          return { argv: wrap([shell, "-i"]), kind };
-        const dir = await fs.mkdtemp(path.join(os.tmpdir(), `pi-term-${kind}-`));
-        state.temporaryPaths.add(dir);
-        if (kind === "zsh") {
-          await fs.writeFile(
-            path.join(dir, ".zshrc"),
-            "unsetopt beep\nPROMPT='term:%1~ %# '\nRPROMPT=''\n",
-          );
-          return { argv: wrap(["env", `ZDOTDIR=${dir}`, shell, "-i"]), kind };
-        }
-        const rc = path.join(dir, "bashrc");
-        await fs.writeFile(rc, "PS1='term:\\w\\$ '\nunset PROMPT_COMMAND\n");
-        return { argv: wrap([shell, "--noprofile", "--rcfile", rc, "-i"]), kind };
-      }
-
-      async function recoverCreation(name: string) {
-        const pending = state.pending.get(name);
-        if (!pending) return undefined;
-        const panes = (await listPanes()).filter(
-          (pane) => !pane.is_plugin && !pending.before.has(paneId(pane)),
-        );
-        const named = panes.filter((pane) => pane.title === name);
-        const pane = named.length === 1 ? named[0] : panes.length === 1 ? panes[0] : undefined;
-        if (!pane)
-          throw new Error(
-            `Creation of ${name} is unconfirmed. No second process was launched. Inspect list before another creation.`,
-          );
-        pending.terminal.paneId = paneId(pane);
-        state.terminals.set(name, pending.terminal);
-        state.pending.delete(name);
-        return pending.terminal;
-      }
-
-      async function createTerminal(name: string, command = params.command) {
-        const recovered = await recoverCreation(name);
-        if (recovered) return recovered;
-        const size = geometry(params);
-        const cwd = path.resolve(ctx.cwd, params.cwd?.trim() || ".");
-        if (!(await fs.stat(cwd)).isDirectory())
-          throw new Error(`Terminal directory ${cwd} is not a directory.`);
-        const before = new Set((await listPanes()).map(paneId));
-        const launch = await launchShell(cwd, command);
-        const terminal: TerminalState = {
-          name,
-          paneId: "",
-          cwd,
-          command,
-          shellKind: launch.kind,
-          closeOnExit: Boolean(params.closeOnExit),
-          createdAt: Date.now(),
-          deltaSnapshot: [],
-          ...size,
-        };
-        const args = [
-          "--session",
-          state.name,
-          "action",
-          "new-pane",
-          "--name",
-          name,
-          "--floating",
-          "--x",
-          terminal.x,
-          "--y",
-          terminal.y,
-          "--width",
-          terminal.width,
-          "--height",
-          terminal.height,
-          "--borderless",
-          "true",
-          "--cwd",
-          cwd,
-        ];
-        if (params.closeOnExit) args.push("--close-on-exit");
-        args.push("--", ...launch.argv);
-        state.pending.set(name, { terminal, before });
-        const result = await runCli(args);
-        // Register a returned ID before any optional metadata query can fail.
-        const id = createdPaneId(result.stdout, result.stderr);
-        if (id) {
-          terminal.paneId = id;
-          state.terminals.set(name, terminal);
-          state.pending.delete(name);
-          return terminal;
-        }
-        try {
-          return (await recoverCreation(name))!;
-        } catch (error) {
-          throw new Error(
-            `${String(error)}\nCreation response (exit ${result.code}): ${preview(result.stdout, result.stderr)}`,
-          );
-        }
-      }
-
-      async function closeTerminal(terminal: TerminalState) {
-        if (await findPane(terminal))
-          await mutation(
-            ["--session", state.name, "action", "close-pane", "--pane-id", terminal.paneId],
-            `Close ${terminal.name}`,
-          );
-        state.terminals.delete(terminal.name);
-      }
-
-      async function sendInput(
-        terminal: TerminalState,
-        text: string,
-        enter: boolean,
-        inputMode: "paste" | "write_chars",
-      ) {
-        await mutation(
-          [
-            "--session",
-            state.name,
-            "action",
-            inputMode === "paste" ? "paste" : "write-chars",
-            "--pane-id",
-            terminal.paneId,
-            "--",
-            text,
-          ],
-          `Send input to ${terminal.name}`,
-        );
-        if (enter)
-          await mutation(
-            ["--session", state.name, "action", "send-keys", "--pane-id", terminal.paneId, "Enter"],
-            `Submit input to ${terminal.name}`,
-          );
-      }
-
-      async function result(
-        outcome: Outcome,
+    async execute(_id, params: Params, signal, _onUpdate, ctx) {
+      function result(
         message: string,
         output = "",
-        fields: Record<string, unknown> = {},
-        terminal?: TerminalState,
+        details: Record<string, unknown> = {},
         isError = false,
       ) {
         const bounded = truncateTail(output, {
-          maxBytes: DEFAULT_MAX_BYTES - 6144,
+          maxBytes: DEFAULT_MAX_BYTES - 4096,
           maxLines: DEFAULT_MAX_LINES - 16,
         });
-        let fullOutputPath: string | undefined;
-        if (bounded.truncated) {
-          const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pi-term-output-"));
-          state.temporaryPaths.add(dir);
-          fullOutputPath = path.join(dir, "output.txt");
-          await fs.writeFile(fullOutputPath, output);
-        }
-        const data = {
-          action: params.action,
-          outcome,
-          workspace: state.name,
-          ...(terminal ? { name: terminal.name, paneId: terminal.paneId } : {}),
-          ...fields,
-          output: bounded.content,
-          message,
-          truncated: bounded.truncated,
-          ...(fullOutputPath ? { fullOutputPath } : {}),
-        };
-        const note = fullOutputPath ? `\n\nOutput truncated. Full output: ${fullOutputPath}` : "";
-        const content = truncateHead(
-          `${message}${bounded.content ? `\n\n${bounded.content}` : ""}${note}`,
-        ).content;
+        const note = bounded.truncated
+          ? `\n\n[Output truncated to the last ${bounded.outputLines} lines. Use read view=tail for more.]`
+          : "";
         return {
-          content: [{ type: "text" as const, text: content }],
-          details: data,
-          structuredContent: data,
+          content: [
+            {
+              type: "text" as const,
+              text: `${message}${bounded.content ? `\n\n${bounded.content}` : ""}${note}`,
+            },
+          ],
+          details: { action: params.action, ...details, truncated: bounded.truncated },
           isError,
         };
       }
 
-      async function wait(
-        terminal: TerminalState,
-        forcedCondition?: WaitCondition,
-        commandRun = terminal.lastRun,
-      ) {
-        checkAbort(signal);
-        const condition =
-          forcedCondition ??
-          params.waitFor ??
-          (params.pattern !== undefined ? "output" : terminal.lastRun ? "command" : "exit");
-        if (params.pattern !== undefined && condition !== "output")
-          throw new Error(
-            "A pattern requires an output wait. Omit waitFor or set waitFor: output.",
-          );
-        if (params.matchMode && condition !== "output")
-          throw new Error("matchMode requires an output wait with a pattern.");
-        if (condition === "output" && params.pattern === undefined)
-          throw new Error("Output waits require a pattern. Use run for shell command completion.");
-        if (condition === "command" && !terminal.lastRun)
-          throw new Error("No tracked command exists. Use run to launch a shell command.");
-        if (condition === "exit" && !terminal.command && params.waitFor === undefined)
-          throw new Error(
-            "An interactive shell stays alive after commands. Use run for command completion, or explicitly waitFor: exit for shell shutdown.",
-          );
-        const matcher =
-          condition === "output"
-            ? outputMatcher(params.pattern!, params.matchMode ?? "literal")
-            : undefined;
-        const receipt = condition === "command" ? commandRun : undefined;
+      function requireName() {
+        const name = params.name?.trim();
+        if (!name) throw new Error(`${params.action} requires name.`);
+        return name;
+      }
 
-        const timeout = params.timeoutMs ?? 30_000;
-        const idle = params.idleMs ?? 2000;
-        const poll = params.pollMs ?? 500;
-        deadline = Date.now() + timeout;
-        let output = "";
-        let lastChange = Date.now();
-        let initialized = false;
-        let nextUpdate = Date.now();
-        const base = {
-          waitFor: condition,
-          conditionMet: false,
-          ...(receipt ? { runId: receipt.id } : {}),
+      function describe(t: Terminal, s: Status) {
+        return s.running ? `${t.name} is running.` : `${t.name} exited with status ${s.exitCode}.`;
+      }
+
+      if (params.action === "list") {
+        const blocks = await sessionBlocks(signal);
+        const own = process.env.REX_BLOCK;
+        const rows = blocks.map((b) => {
+          const t = [...terminals.values()].find((t) => t.blockId === b.block_id);
+          const tag = b.block_id === own ? " (this agent)" : t?.owned ? " (started by term)" : "";
+          return `${t?.name ?? b.label ?? "-"}\t${b.block_id}${tag}`;
+        });
+        return result(`${blocks.length} panes in this Rex session.`, rows.join("\n"));
+      }
+
+      const name = requireName();
+
+      if (params.action === "start") {
+        const existing = terminals.get(name);
+        if (existing) {
+          const s = await status(existing, signal).catch((e) => {
+            if (e instanceof Missing) return undefined;
+            throw e;
+          });
+          if (s?.running)
+            throw new Error(`${name} is already running. stop it first or pick another name.`);
+          if (s) await close(existing);
+          else terminals.delete(name);
+        }
+        const cwd = path.resolve(ctx.cwd, params.cwd?.trim() || ".");
+        if (!(await fs.stat(cwd).catch(() => null))?.isDirectory())
+          throw new Error(`${cwd} is not a directory.`);
+        const options: Record<string, unknown> = {
+          cwd,
+          size: { columns: 160, rows: 48 },
+          exit: { on_completion: false },
         };
-        const shown = (text: string) =>
-          selectLines(linesOf(text), { tail: params.tail ?? params.limit ?? 80 }).output;
-        const currentOutput = () =>
-          receipt ? commandOutput(output, receipt.marker, true) : output;
-        async function completed(completion: { exitStatus: number; output: string }) {
-          Object.assign(receipt!, completion);
-          return result(
-            "exited",
-            `Command ${receipt!.id} completed in ${terminal.name}.\nExit status: ${completion.exitStatus}.`,
-            shown(completion.output),
-            { ...base, conditionMet: true, exitStatus: completion.exitStatus },
-            terminal,
-            completion.exitStatus !== 0,
-          );
+        if (params.command?.trim())
+          options.command = launchCommand(params.command, cwd, await onPath("direnv"));
+        const blockId = await place(name, options, signal);
+        const t = { name, blockId, owned: true, cursor: cursorAt([]) };
+        terminals.set(name, t);
+        return result(`Started ${name} in Rex pane ${blockId}.`, "", { name, blockId });
+      }
+
+      const t = await resolve(name, signal);
+      try {
+        if (params.action === "read") {
+          const modes = await call(t.blockId, "modes", {}, signal);
+          const view = params.view ?? (modes?.screen === "alternate" ? "screen" : "new");
+          const lines = await content(t, signal);
+          const s = await status(t, signal);
+          let output: string;
+          if (view === "screen") {
+            if (modes?.screen === "alternate") output = lines.join("\n");
+            else {
+              const size = await call(t.blockId, "size", {}, signal);
+              output = lines.slice(-(size?.rows ?? 24)).join("\n");
+            }
+          } else if (view === "tail") {
+            output = lines.slice(-(params.lines ?? 100)).join("\n");
+          } else {
+            const next = unread(lines, t.cursor);
+            t.cursor = next.cursor;
+            output = next.output;
+          }
+          return result(describe(t, s), output, { name, blockId: t.blockId, view, ...s });
         }
-        try {
-          if (receipt?.exitStatus !== undefined && receipt.output !== undefined)
-            return completed({ exitStatus: receipt.exitStatus, output: receipt.output });
-          while (true) {
-            checkAbort(signal);
-            remainingTime(deadline);
-            const pane = await findPane(terminal);
-            if (!pane)
-              return result(
-                "missing",
-                `Terminal ${terminal.name} is missing. Output and exit status are unavailable.`,
-                shown(currentOutput()),
-                base,
-                terminal,
-                true,
-              );
-            const current = await dump(terminal);
-            if (!initialized || current !== output) lastChange = Date.now();
-            initialized = true;
-            output = current;
-            if (receipt) {
-              const done = await completion(receipt, output);
-              if (done) return completed(done);
-            }
-            const match = matcher?.(output);
-            if (match) {
-              const evidence = matchEvidence(match);
-              const returned = params.ansi ? await dump(terminal, true, true) : output;
-              return result(
-                "matched",
-                `Output matched in ${terminal.name}.\nMatch mode: ${params.matchMode ?? "literal"}.\nMatched line ${evidence.matchLine}: ${JSON.stringify(evidence.matchedLine)}`,
-                shown(returned),
-                {
-                  ...base,
-                  conditionMet: true,
-                  ...evidence,
-                  exited: pane.exited,
-                  exitStatus: pane.exit_status ?? null,
-                },
-                terminal,
-              );
-            }
-            if (pane.exited) {
-              const exitStatus = pane.exit_status ?? null;
-              const met = condition === "exit" || condition === "command";
-              if (receipt && exitStatus !== null) {
-                receipt.exitStatus = exitStatus;
-                receipt.output = commandOutput(output, receipt.marker);
+
+        if (params.action === "send") {
+          if (params.text === undefined && !params.keys)
+            throw new Error("send requires text or keys.");
+          // Output before the input is not a response to it.
+          t.cursor = cursorAt(await content(t, signal));
+          const data = (params.text ?? "") + (params.enter ? "\r" : "");
+          if (data) await call(t.blockId, "write", { data }, signal);
+          if (params.keys)
+            await rex(
+              ["send-key", "-s", await session(signal), "-b", t.blockId, ...params.keys],
+              signal,
+            );
+          return result(`Sent input to ${name}.`, "", { name, blockId: t.blockId });
+        }
+
+        if (params.action === "wait") {
+          const match = params.pattern
+            ? outputMatcher(params.pattern, Boolean(params.regex))
+            : undefined;
+          const timeout = params.timeoutMs ?? 30_000;
+          const deadline = Date.now() + timeout;
+          let exit: ExitInfo | undefined;
+          let wake: () => void = () => {};
+          const woken = new Promise<void>((resolve) => (wake = resolve));
+          // Subscribe before the first status check so an exit between the two is not lost.
+          const unsubscribe = events(await session(signal)).subscribe(t.blockId, (ended) => {
+            exit = ended;
+            wake();
+          });
+          try {
+            let wait = 100;
+            let nextCheck = 0;
+            while (true) {
+              const now = Date.now();
+              if (!exit && now >= nextCheck) {
+                // Backstop for a missed event and a dropped event stream.
+                const snapshot = await status(t, signal);
+                if (!snapshot.running) exit = { exitCode: snapshot.exitCode, closed: false };
+                nextCheck = now + 2000;
               }
-              const returned = params.ansi ? await dump(terminal, true, true) : output;
-              return result(
-                met ? "exited" : "exited_without_match",
-                `Terminal ${terminal.name} exited${exitStatus === null ? "" : ` with status ${exitStatus}`}.
-${met ? "The exit condition was met." : "The requested condition was not met."}`,
-                shown(receipt?.output ?? returned),
-                { ...base, conditionMet: met, exitStatus },
-                terminal,
-                !met || (exitStatus !== null && exitStatus !== 0),
-              );
-            }
-            if (condition === "silence" && Date.now() - lastChange >= idle) {
-              return result(
-                "silent",
-                `Terminal ${terminal.name} was quiet for ${idle} ms. This does not prove command completion.`,
-                shown(currentOutput()),
-                { ...base, conditionMet: true, idleMs: idle },
-                terminal,
-              );
-            }
-            if (Date.now() >= nextUpdate) {
-              nextUpdate = Date.now() + 2000;
-              onUpdate?.({
-                content: [
-                  {
-                    type: "text",
-                    text: `Waiting for ${condition} in ${terminal.name}.\n${truncateTail(currentOutput(), { maxLines: 10, maxBytes: 2048 }).content}`,
-                  },
-                ],
-                details: base,
-              });
-            }
-            await delay(poll, signal, deadline);
-          }
-        } catch (error) {
-          if (!(error instanceof DeadlineReached)) throw error;
-          return result(
-            "timed_out",
-            `Wait timed out in ${terminal.name} after ${timeout} ms. The process was not stopped.`,
-            shown(currentOutput()),
-            base,
-            terminal,
-          );
-        } finally {
-          deadline = undefined;
-        }
-      }
-
-      async function perform() {
-        checkAbort(signal);
-        if (
-          params.action === "run" &&
-          (params.pattern !== undefined ||
-            params.matchMode !== undefined ||
-            (params.waitFor !== undefined && params.waitFor !== "command"))
-        ) {
-          throw new Error(
-            "run tracks command completion automatically. Do not supply an output pattern or a different wait condition.",
-          );
-        }
-        if (params.action === "run" && params.closeOnExit)
-          throw new Error("run requires a persistent shell. Use ensure for an auto-close process.");
-        switch (params.action) {
-          case "list": {
-            if (!state.terminals.size && !state.pending.size)
-              return result("listed", "No terminals in the current workspace.", "", {
-                terminals: [],
-              });
-            const panes = await listPanes();
-            const terminals = [...state.terminals.values()].map((terminal) =>
-              terminalInfo(
-                terminal,
-                panes.find((pane) => paneId(pane) === terminal.paneId),
-              ),
-            );
-            const pending = [...state.pending.keys()];
-            const text = terminals
-              .map(
-                (terminal) =>
-                  `${terminal.name} [${terminal.paneId}] ${terminal.cwd} status=${terminal.status}${terminal.status === "exited" ? `(${terminal.exitStatus ?? "?"})` : ""}`,
-              )
-              .join("\n");
-            return result(
-              "listed",
-              "Terminals in the current workspace.",
-              `${text}${pending.length ? `\nUnconfirmed creations: ${pending.join(", ")}` : ""}`,
-              {
-                terminals,
-                pending,
-                ...(pending.length
-                  ? {
-                      untracked: panes.filter(
-                        (pane) =>
-                          ![...state.terminals.values()].some(
-                            (terminal) => terminal.paneId === paneId(pane),
-                          ),
-                      ),
-                    }
-                  : {}),
-              },
-            );
-          }
-          case "ensure": {
-            const name = requireName(params);
-            const existing = state.terminals.get(name) ?? (await recoverCreation(name));
-            if (existing) {
-              const pane = await findPane(existing);
-              if (pane && !params.restart)
+              if (exit?.closed)
                 return result(
-                  "existing",
-                  `Terminal ${name} already exists (${pane.exited ? "exited" : "running"}). Use restart: true to replace it.`,
+                  `${name} closed before the wait finished.`,
                   "",
-                  { created: false, terminal: terminalInfo(existing, pane) },
-                  existing,
+                  {
+                    name,
+                    blockId: t.blockId,
+                    running: false,
+                    exitCode: null,
+                    closed: true,
+                  },
+                  true,
                 );
-              await closeTerminal(existing);
+              // Content is read only to match a pattern or to end the wait, so
+              // an idle wait costs one status check every two seconds.
+              if (match || exit || now >= deadline) {
+                const next = unread(await content(t, signal), t.cursor);
+                const found = match?.(next.output);
+                t.cursor = next.cursor;
+                const details = {
+                  name,
+                  blockId: t.blockId,
+                  running: !exit,
+                  exitCode: exit?.exitCode ?? null,
+                  matched: Boolean(found),
+                };
+                if (found)
+                  return result(
+                    `Matched in ${name}: ${JSON.stringify(found.matchedLine)}`,
+                    next.output,
+                    details,
+                  );
+                if (exit)
+                  // Exit without the pattern is a failure, not a match.
+                  return result(
+                    describe(t, { running: false, exitCode: exit.exitCode }),
+                    next.output,
+                    details,
+                    Boolean(match) || exit.exitCode !== 0,
+                  );
+                if (now >= deadline)
+                  return result(
+                    `Timed out after ${timeout} ms. ${name} is still running.`,
+                    next.output,
+                    { ...details, timedOut: true },
+                  );
+              }
+              // A pattern needs a read per tick, so it polls. An exit wakes it.
+              await Promise.race([
+                woken,
+                sleep(Math.min(wait, deadline - now), undefined, { signal }),
+              ]);
+              wait = match ? Math.min(500, wait + 50) : 400;
             }
-            const terminal = await createTerminal(name);
-            return result(
-              "created",
-              `Created terminal ${name} [${terminal.paneId}] in ${terminal.cwd}.\n${terminal.command ? `Startup argv: ${JSON.stringify(terminal.command)}` : `Interactive shell: ${terminal.shellKind}. Use run for shell commands.`}`,
-              "",
-              { created: true, width: terminal.width, height: terminal.height },
-              terminal,
-            );
-          }
-          case "run": {
-            const name = requireName(params);
-            const text = requireText(params);
-            if (params.command)
-              throw new Error(
-                "run accepts text, not startup argv. Use ensure with command for a dedicated process.",
-              );
-            let terminal = state.terminals.get(name) ?? (await recoverCreation(name));
-            if (terminal && !(await findPane(terminal))) {
-              state.terminals.delete(name);
-              terminal = undefined;
-            }
-            terminal ??= await createTerminal(name);
-            if (terminal.command || (terminal.shellKind !== "bash" && terminal.shellKind !== "zsh"))
-              throw new Error(
-                "run requires a Bash or Zsh shell. Use send for REPL or program input.",
-              );
-            const pane = await findPane(terminal);
-            if (pane?.exited)
-              throw new Error(`Shell ${name} exited. Use ensure with restart: true to replace it.`);
-            if (terminal.lastRun && terminal.lastRun.exitStatus === undefined) {
-              const done = await completion(terminal.lastRun, await dump(terminal));
-              if (!done)
-                throw new Error(
-                  `A command is still pending in ${name}. Use wait or interrupt before another run.`,
-                );
-              Object.assign(terminal.lastRun, done);
-            }
-            const id = shortId();
-            const statusPath = path.join(await ioDirectory(), `${id}.status`);
-            terminal.lastRun = { id, marker: `__PI_TERM_${id}`, statusPath };
-            await sendInput(
-              terminal,
-              trackedCommand(text, id, terminal.shellKind, statusPath),
-              true,
-              "paste",
-            );
-            return { terminal, receipt: terminal.lastRun };
-          }
-          case "resize": {
-            const terminal = await getTerminal(requireName(params));
-            if (!(await findPane(terminal)))
-              return result(
-                "missing",
-                `Terminal ${terminal.name} is missing.`,
-                "",
-                {},
-                terminal,
-                true,
-              );
-            const size = geometry(params, terminal);
-            await mutation(
-              [
-                "--session",
-                state.name,
-                "action",
-                "change-floating-pane-coordinates",
-                "--pane-id",
-                terminal.paneId,
-                "--x",
-                size.x,
-                "--y",
-                size.y,
-                "--width",
-                size.width,
-                "--height",
-                size.height,
-              ],
-              `Resize ${terminal.name}`,
-            );
-            Object.assign(terminal, size);
-            const pane = await findPane(terminal);
-            return result(
-              "resized",
-              `Resized ${terminal.name}. Actual size: ${pane?.pane_columns ?? "?"} × ${pane?.pane_rows ?? "?"}.`,
-              "",
-              { width: pane?.pane_columns ?? null, height: pane?.pane_rows ?? null },
-              terminal,
-            );
-          }
-          case "send": {
-            const terminal = await getTerminal(requireName(params));
-            const pane = await findPane(terminal);
-            if (!pane || pane.exited)
-              throw new Error(
-                `Terminal ${terminal.name} is not running. Use ensure with restart: true.`,
-              );
-            const text = requireText(params);
-            await sendInput(
-              terminal,
-              text,
-              Boolean(params.enter),
-              params.inputMode ?? "write_chars",
-            );
-            return result(
-              "sent",
-              `Sent ${Buffer.byteLength(text)} bytes to ${terminal.name}${params.enter ? " and Enter" : ""}. No command completion was tracked.`,
-              "",
-              {},
-              terminal,
-            );
-          }
-          case "keys":
-          case "interrupt": {
-            const terminal = await getTerminal(requireName(params));
-            const pane = await findPane(terminal);
-            if (!pane || pane.exited)
-              return result(
-                "missing",
-                `Terminal ${terminal.name} is not running. No keys were sent.`,
-                "",
-                {},
-                terminal,
-                true,
-              );
-            const keys = params.action === "interrupt" ? ["Ctrl c"] : params.keys;
-            if (!keys?.length) throw new Error("Action keys requires at least one key.");
-            await mutation(
-              [
-                "--session",
-                state.name,
-                "action",
-                "send-keys",
-                "--pane-id",
-                terminal.paneId,
-                "--",
-                ...keys,
-              ],
-              `Send keys to ${terminal.name}`,
-            );
-            return result(
-              params.action === "interrupt" ? "interrupted" : "sent",
-              `Sent keys to ${terminal.name}: ${keys.join(", ")}.`,
-              "",
-              {},
-              terminal,
-            );
-          }
-          case "read": {
-            const terminal = await getTerminal(requireName(params));
-            if (!(await findPane(terminal)))
-              return result(
-                "missing",
-                `Terminal ${terminal.name} is missing.`,
-                "",
-                {},
-                terminal,
-                true,
-              );
-            const mode = params.mode ?? "scrollback";
-            if (mode === "delta" && (params.offset !== undefined || params.tail !== undefined))
-              throw new Error("Delta reads accept limit only. Use scrollback for offset or tail.");
-            const output = await dump(terminal, mode !== "screen", params.ansi);
-            const lines = linesOf(output);
-            if (mode === "delta") {
-              const start = commonPrefix(terminal.deltaSnapshot, lines);
-              const end = Math.min(lines.length, start + (params.limit ?? 120));
-              const selected = lines.slice(start, end).join("\n");
-              const answer = await result(
-                "read",
-                `${terminal.name}: ${end - start} changed lines. ${lines.length - end} lines remain unread.`,
-                selected,
-                {
-                  mode,
-                  startLine: start + 1,
-                  endLine: end,
-                  totalLines: lines.length,
-                  hasMoreAfter: end < lines.length,
-                },
-                terminal,
-              );
-              terminal.deltaSnapshot = lines.slice(0, end);
-              return answer;
-            }
-            const selected = selectLines(lines, params);
-            return result(
-              "read",
-              `${terminal.name} ${mode}: lines ${selected.startLine}-${selected.endLine} of ${selected.totalLines}.`,
-              selected.output,
-              { ...selected, mode },
-              terminal,
-            );
-          }
-          case "wait":
-            return wait(await getTerminal(requireName(params)));
-          case "kill": {
-            const name = requireName(params);
-            const terminal = state.terminals.get(name) ?? (await recoverCreation(name));
-            if (terminal) await closeTerminal(terminal);
-            return result("killed", `Terminal ${name} is closed.`, "", { name }, terminal);
+          } finally {
+            unsubscribe();
           }
         }
-      }
 
-      type ToolResult = Awaited<ReturnType<typeof result>>;
-      if (params.action === "list" || params.action === "wait")
-        return (await perform()) as ToolResult;
-      const answer = await enqueue(state.mutations, perform);
-      if (params.action === "run") {
-        const started = answer as { terminal: TerminalState; receipt: CommandRun };
-        return wait(started.terminal, "command", started.receipt);
+        if (params.action === "stop") {
+          const isPrompt = (p: Awaited<ReturnType<typeof processInfo>>) =>
+            SHELLS.test(p.child?.name ?? "") &&
+            (!p.foreground || p.foreground.pid === p.child?.pid);
+          const before = await processInfo(t, signal);
+          const interrupted = !before.last_exit && !isPrompt(before);
+          if (interrupted) {
+            await rex(["send-key", "-s", await session(signal), "-b", t.blockId, "ctrl+c"], signal);
+            // A shell that ignored Ctrl-C at its prompt returns to the prompt, so
+            // a foreground check ends the wait without the full grace period.
+            const deadline = Date.now() + 1000;
+            while (Date.now() < deadline) {
+              const p = await processInfo(t, signal);
+              if (p.last_exit || isPrompt(p)) break;
+              await sleep(100, undefined, { signal });
+            }
+          }
+          const final = await status(t, signal);
+          const output = (await content(t, signal)).slice(-20).join("\n");
+          await close(t);
+          return result(
+            interrupted && final.running
+              ? `Closed ${name}; the program did not end on Ctrl-C.`
+              : `Stopped ${name}.`,
+            output,
+            { name, blockId: t.blockId, ...final },
+          );
+        }
+      } catch (error) {
+        if (!(error instanceof Missing)) throw error;
+        terminals.delete(t.name);
+        return result(
+          `${name} no longer exists in Rex. It was closed.`,
+          "",
+          { name, missing: true },
+          true,
+        );
       }
-      return answer as ToolResult;
+      throw new Error(`Unknown action ${params.action}.`);
     },
   });
 }

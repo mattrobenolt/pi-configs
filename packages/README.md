@@ -23,6 +23,6 @@ Current packages:
 - `pi-core/` — shared utilities used by other packages (tool output, file helpers, context, preview).
 - `prose-audit/` — deterministic prose auditor for synthetic-style signals. See `prose-audit/README.md`.
 - `slack/` — native Slack tools and background conversation loop. Kept installed, but filtered out by default in `settings.json`.
-- `term/` — named terminal workspace backed by zellij.
+- `term/` — long-running and interactive programs in Rex panes.
 - `todos/` — file-backed todo manager and selector.
 - `webfetch/` — web fetch and search tools. See `webfetch/README.md` for full docs.

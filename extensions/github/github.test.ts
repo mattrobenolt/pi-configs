@@ -1548,6 +1548,77 @@ test("pr watch suppresses the agent's submitted review and its inline comments",
   assert.match(text, /user reply to the agent/);
 });
 
+test("inline comments and replies register their generated reviews as self-authored", async (t) => {
+  const tools = new Map<string, any>();
+  const handlers = new Map<string, any>();
+  const records: PrWatchRecord[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/repos/o/r/pulls/42") return jsonResponse({ head: { sha: "abc1234" } });
+    if (url.pathname.endsWith("/replies")) {
+      return jsonResponse({ id: 72, pull_request_review_id: 82, body: "reply" });
+    }
+    if (url.pathname.endsWith("/comments")) {
+      return jsonResponse({ id: 71, pull_request_review_id: 81, body: "inline" });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+  githubExtension({
+    registerTool: (tool: any) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on: (event: string, handler: any) => handlers.set(event, handler),
+    exec: async () => ({ code: 0, stdout: "token", stderr: "" }),
+    appendEntry: (_type: string, record: PrWatchRecord) => records.push(structuredClone(record)),
+  } as any);
+  t.after(() => handlers.get("session_shutdown")({}, {}));
+
+  const review = tools.get("github_review");
+  await review.execute("inline", {
+    action: "comment",
+    repo: "o/r",
+    pr_number: 42,
+    expected_head_sha: "abc1234",
+    path: "src/main.ts",
+    line: 1,
+    body: "inline",
+  });
+  await review.execute("reply", {
+    action: "reply",
+    repo: "o/r",
+    pr_number: 42,
+    comment: 71,
+    body: "reply",
+  });
+
+  assert.deepEqual(records.at(-1)?.self_reviews, [81, 82]);
+});
+
+test("pr watch suppresses reply review echoes without hiding intervening manual reviews", async () => {
+  const harness = makePrHarness();
+  const { record } = harness.registry.start({ repo: "o/r", number: 42, head_sha: "abc1234" });
+  await harness.registry.pollNow("o/r", 42);
+  // Reply comments are already seen, but their generated reviews are a separate stream.
+  harness.registry.touch({ repo: "o/r", number: 42 }, { review_comments: 72 });
+  harness.registry.markSelfReview("o/r", 42, 81);
+  harness.registry.markSelfReview("o/r", 42, 83);
+  assert.equal(record.cursor.reviews, 0, "self review IDs must not skip unread reviews");
+  harness.activity(
+    prActivity({
+      reviews: [
+        prItem(81, { kind: "review", author: "me", body: "", state: "COMMENTED" }),
+        prItem(82, { kind: "review", author: "me", body: "manual review" }),
+        prItem(83, { kind: "review", author: "me", body: "", state: "COMMENTED" }),
+      ],
+      review_comments: [prItem(72, { kind: "review_comment", review_id: 83, in_reply_to_id: 71 })],
+    }),
+  );
+  await harness.registry.pollNow("o/r", 42);
+  assert.equal(harness.delivered.length, 1);
+  assert.match(harness.delivered[0].text, /manual review/);
+  assert.doesNotMatch(harness.delivered[0].text, /review 81|review 83|comment 72/);
+  assert.equal(record.cursor.reviews, 83);
+});
+
 test("pr watch surfaces a user review not submitted by the agent", async () => {
   const harness = makePrHarness();
   harness.registry.start({ repo: "o/r", number: 42, head_sha: "abc1234" });

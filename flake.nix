@@ -37,7 +37,6 @@
                 zstd
                 nodejs
                 python3
-                zellij
                 nushell
                 zoxide
                 jq
