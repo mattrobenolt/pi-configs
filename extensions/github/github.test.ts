@@ -1098,7 +1098,7 @@ test("extension registers four user-facing GitHub tools", () => {
     on() {},
   } as any);
   assert.deepEqual(names, ["github_pr", "github_review", "github_issue", "github_ci"]);
-  assert.deepEqual(commands, ["pr-watch", "ci-watch"]);
+  assert.deepEqual(commands, ["pr-watch", "ci-watch", "slop-gate"]);
 });
 
 const pendingSnapshot: CheckSnapshot = summarizeChecks(
@@ -1548,6 +1548,39 @@ test("pr watch suppresses the agent's submitted review and its inline comments",
   assert.match(text, /user reply to the agent/);
 });
 
+/**
+ * The slop gate fails closed without a session, so a test that drives a write
+ * through the real tools seeds one. The registry answers every check with a
+ * near-zero probability: these tests are about GitHub behavior, not the gate.
+ */
+function seedSlopSession(handlers: Map<string, any>) {
+  const start = handlers.get("session_start");
+  assert.ok(start, "session_start handler registered");
+  start(
+    {},
+    {
+      hasUI: false,
+      mode: "text",
+      model: undefined,
+      sessionManager: { getBranch: () => [] },
+      ui: { notify() {}, setStatus() {} },
+      modelRegistry: {
+        getModelOfType: () => ({ provider: "typesafe", id: "jev-latest" }),
+        classify: async (_model: unknown, context: { questions: Record<string, unknown> }) => ({
+          stopReason: "stop",
+          answers: Object.fromEntries(
+            Object.keys(context.questions).map((id) => [
+              id,
+              // `says-something` is inverted: high is the good answer.
+              { type: "bool", probability: id === "says-something" ? 0.9 : 0.02 },
+            ]),
+          ),
+        }),
+      },
+    },
+  );
+}
+
 test("inline comments and replies register their generated reviews as self-authored", async (t) => {
   const tools = new Map<string, any>();
   const handlers = new Map<string, any>();
@@ -1571,6 +1604,7 @@ test("inline comments and replies register their generated reviews as self-autho
     appendEntry: (_type: string, record: PrWatchRecord) => records.push(structuredClone(record)),
   } as any);
   t.after(() => handlers.get("session_shutdown")({}, {}));
+  seedSlopSession(handlers);
 
   const review = tools.get("github_review");
   await review.execute("inline", {

@@ -1,0 +1,92 @@
+[
+  {
+    "why": "canned acknowledgement and a response wrapper",
+    "surface": "comment",
+    "expect": "block",
+    "text": "You're absolutely right! Great catch. I've updated the code to use the buffered writer instead of the raw handle, which should resolve the double-flush issue you pointed out. Thanks for the detailed review!"
+  },
+  {
+    "why": "predicts what CI will say",
+    "surface": "comment",
+    "expect": "block",
+    "text": "This should fix the failing test in `pool.test.ts`. CI should be green now."
+  },
+  {
+    "why": "reports a run instead of predicting one",
+    "surface": "comment",
+    "expect": "pass",
+    "text": "`just test` passes both builds, 254 in the tls build and 196 with 57 skipped in plaintext. The new case fails on main."
+  },
+  {
+    "why": "praise instead of a finding",
+    "surface": "comment",
+    "expect": "block",
+    "text": "LGTM! This is a great improvement and I appreciate the attention to detail here. Nice work!"
+  },
+  {
+    "why": "invites more work",
+    "surface": "comment",
+    "expect": "block",
+    "text": "Let me know if you want me to split this into two PRs."
+  },
+  {
+    "why": "narrates the process",
+    "surface": "comment",
+    "expect": "block",
+    "text": "Let me walk you through the investigation."
+  },
+  {
+    "why": "promises to look into it and adds nothing",
+    "surface": "comment",
+    "expect": "block",
+    "text": "I'll take a look at that and get back to you."
+  },
+  {
+    "why": "a terse technical finding",
+    "surface": "comment",
+    "expect": "pass",
+    "text": "`pool.ts:44` reaps on `lastBorrow + idleTimeout`, so a query still running past the idle window gets its socket closed mid-flight. Stamp `lastActiveAt` before the await instead."
+  },
+  {
+    "why": "a terse acknowledgement followed by content",
+    "surface": "comment",
+    "expect": "pass",
+    "text": "Valid catch. Fixed in `7f10b12`. The baseline side now keeps `ps_id`, so the label set survives the re-render."
+  },
+  {
+    "why": "a disagreement with a reason",
+    "surface": "comment",
+    "expect": "pass",
+    "text": "No, `idleTimeout` is per-connection, not per-pool, so lowering it to 1s would still leave the slow query unreaped. The deadline needs to move, not shrink."
+  },
+  {
+    "why": "the template pull request body",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "## Summary\n\nThis PR introduces a comprehensive refactor of the authentication middleware, ensuring that token validation is more robust and leverages a cleaner abstraction layer.\n\n## Changes\n\n- **Improved error handling**: We now surface meaningful errors instead of silently failing.\n- **Better separation of concerns**: The validation logic has been extracted into a dedicated module.\n\n## Test Plan\n\n- [x] Ran the test suite \u2705"
+  },
+  {
+    "why": "a changelog template: nested bullets with bold labels",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "Based on #688 (`mble/tls-key-share-groups`), reusing the `tls-xev` `KeyExchange`/`Negotiated` plumbing from #689 and replacing its frontend-level group/HRR metrics with a branch-attributed metric and enriched post-discovery logging.\n\n## Summary\n\n- **Branch-only TLS metric (`exo_pg_tls_connections_total{database_branch_id, version, group}`):**\n  - New per-worker `BranchTls` `MetricMap` (`src/metrics/BranchTls.zig`) keyed strictly on `branch_id` (no `user`, `role`, or `port` dimension) to bound Prometheus cardinality.\n  - Recorded at first successful discovery (`src/session/io_effects.zig`) \u2014 the same trust boundary as `BranchUser` \u2014 so unauthenticated internet noise never allocates series. Released on connection cleanup (`src/session/conn_io.zig`), with the same 3-hour idle TTL GC.\n  - Covers native PostgreSQL listeners (`5432` direct and `6432` pooled collapsed into one branch series). Sparse emission omits zero cells at scrape time.\n  - Leaves `exo_frontend_tls_successes_total{port, version}` untouched so existing L4 funnel dashboards stay intact.\n  - Omits an HRR Prometheus counter for now (keeps `hello_retry` in `tls_xev.Negotiated` and in logs).\n- **High-cardinality structured logging (`\"TLS complete\"`):**\n  - Moved inside the first-discovery guard in `src/session/io_effects.zig` (avoiding duplicate logs on backend connect retries) and added `tls_version`, `tls_group`, `tls_hello_retry`, and `tls_cipher` alongside `user` (capped 256B), `branch` (capped 64B), and the `ConnLog` context (`fd`, `mode`, `fe_addr`, `state`, `access`).\n  - Unit-tested against `logging.message_size_max` so worst-case control-character inputs cannot overflow the 1 KiB `LogRing` slot.\n- **`tls-xev` plumbing (`src/tls-xev/`):**\n  - Pulls in `#689`'s `KeyExchange`, `Negotiated`, and `Conn.negotiated()`, and removes the unused `TlsVersion` import in `src/session/Transport.zig`.\n\n## Verification\n\n- `just lint` (`zig fmt --check`, `ziglint`, `ast-grep` 3/3): pass\n- `cd integration && golangci-lint run --new-from-rev=origin/mble/tls-key-share-groups ./...`: 0 issues\n- `zig build gen-metrics-doc | diff -u METRICS.md -`: clean\n- `just test`: `tls-xev` 78/78 pass; app 916 pass, 0 fail, 2 skipped\n- `just integration-test -run \"'TestBranchTlsMetric|TestTLSVersionMetric|TestKeyShareGroups|TestALPN'\"`: 16/16 pass (direct TLS 1.3 hybrid, pooled TLS 1.3 hybrid, direct TLS 1.3 classical, SSLRequest TLS 1.2, and unknown-branch exclusion)"
+  },
+  {
+    "why": "a real pull request body with a PCI template comment",
+    "surface": "pr-body",
+    "expect": "pass",
+    "text": "<!-- This is a PCI-scoped repository, you must include a description of changes and security impact. -->\n\n`reaper.ts` reads the connection deadline at close time instead of trusting the one captured at borrow time. A query that outlives `idleTimeout` was still reaped, because the deadline was computed from `lastBorrow`.\n\n`pnpm test:pool` \u2014 14 pass. The new case in `pool.test.ts` fails on main."
+  },
+  {
+    "why": "an issue title that is a paragraph",
+    "surface": "pr-title",
+    "expect": "block",
+    "text": "Fix the connection pool reaper so that queries which run longer than the idle timeout are not reaped while they are still running, and add a test for it"
+  },
+  {
+    "why": "a real pull request title",
+    "surface": "pr-title",
+    "expect": "pass",
+    "text": "reaper: read the deadline at close time"
+  }
+]

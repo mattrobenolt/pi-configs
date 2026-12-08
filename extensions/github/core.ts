@@ -4,6 +4,16 @@ export type GitHubClientOptions = {
   token: (signal?: AbortSignal) => Promise<string>;
   fetch?: typeof globalThis.fetch;
   baseUrl?: string;
+  /**
+   * Runs before every write leaves the process. A rejection blocks the
+   * request; the client never sends a body the hook refused. Used by the
+   * slop gate.
+   */
+  outbound?: (request: {
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+    endpoint: string;
+    body?: unknown;
+  }) => Promise<void>;
 };
 
 export type InlineReviewComment = {
@@ -106,11 +116,13 @@ export class GitHubClient {
   private readonly token: (signal?: AbortSignal) => Promise<string>;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly baseUrl: string;
+  private readonly outbound: GitHubClientOptions["outbound"];
 
   constructor(options: GitHubClientOptions) {
     this.token = options.token;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.baseUrl = (options.baseUrl ?? "https://api.github.com").replace(/\/$/, "");
+    this.outbound = options.outbound;
   }
 
   async request<T = GitHubJson>(
@@ -124,6 +136,10 @@ export class GitHubClient {
       timeoutMs?: number;
     } = {},
   ): Promise<T> {
+    if (this.outbound) {
+      await this.outbound({ method, endpoint, body: options.body });
+    }
+
     const token = await this.token(options.signal);
     if (!token.trim()) throw new Error("gh auth token returned an empty token");
 

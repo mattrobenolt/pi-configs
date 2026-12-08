@@ -7,6 +7,7 @@ import {
   truncateTail,
 } from "@earendil-works/pi-coding-agent";
 import { StringEnum, Type, type Static } from "@mattrobenolt/pi-core/schema";
+import { appendFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -36,6 +37,17 @@ import {
   type CiWatchJob,
 } from "./jobs.ts";
 import { PrWatchRegistry, loadPrActivity, prWatchRecords, type PrWatchCursor } from "./pr-watch.ts";
+import {
+  JEV_CHECKS,
+  RECONSIDER_MIN_WORDS,
+  SLOP_PROBABILITY_THRESHOLD,
+  TITLE_CHAR_BUDGET,
+  createSlopGate,
+  wordCount,
+  type GateVerdict,
+  type JevQuestion,
+  type OutboundRequest,
+} from "./slop.ts";
 
 const RepoParam = Type.String({ description: "Repository as owner/repo." });
 const PositiveIntegerParam = (description: string) => Type.Integer({ description, minimum: 1 });
@@ -1843,9 +1855,123 @@ export default function githubExtension(pi: ExtensionAPI) {
     }
     return result.stdout.trim();
   };
-  const client = new GitHubClient({ token });
-
   let lastCtx: ExtensionContext | undefined;
+  // The slop gate is on unless the user turns it off for the session.
+  let slopGateEnabled = true;
+  const slopVerdicts: Array<{ at: number; request: OutboundRequest; verdict: GateVerdict }> = [];
+
+  /**
+   * The decision-model read. `classify` never rejects, so a dead provider or
+   * a missing key surfaces as a stop reason and the gate falls back to the
+   * deterministic rules alone.
+   */
+  const classifySlop = async (
+    text: string,
+    questions: Record<string, JevQuestion>,
+  ): Promise<Record<string, number>> => {
+    const registry = lastCtx?.modelRegistry;
+    if (!registry) throw new Error("no model registry in this context");
+    const model = registry.getModelOfType("classifier", "typesafe", "jev-latest");
+    if (!model) throw new Error("typesafe/jev-latest is not configured");
+    const result = await registry.classify(model, {
+      state: { draft_text: text },
+      questions,
+    });
+    if (result.stopReason !== "stop") {
+      throw new Error(result.errorMessage ?? `classifier stopped: ${result.stopReason}`);
+    }
+    const answers: Record<string, number> = {};
+    for (const id of Object.keys(questions)) {
+      const answer = result.answers[id];
+      if (answer?.type === "bool") answers[id] = answer.probability;
+    }
+    if (Object.keys(answers).length === 0) throw new Error("classifier returned no answers");
+    return answers;
+  };
+
+  /**
+   * States the same content in half the words, so the author can compare. Uses
+   * the session model with thinking off: a long body costs one call, and a
+   * thinking model would burn the timeout deciding how to be brief.
+   */
+  const shrinkSlop = async (text: string): Promise<string> => {
+    const ctx = lastCtx;
+    const registry = ctx?.modelRegistry;
+    if (!ctx || !registry) throw new Error("no model in this context");
+    const model = ctx.model;
+    if (!model) throw new Error("no chat model in this context");
+    const words = wordCount(text);
+    const budget = Math.max(120, Math.floor(words / 2));
+    // No timeout, no pinned model, no retry ladder, no output cap: the rewrite
+    // is a quality step, so it runs on the session model for as long as it
+    // takes. Omitting maxTokens makes pi use the model's own limit.
+    const message = await registry
+      .streamSimple(model, {
+        systemPrompt: [
+          `Rewrite this text in at most ${budget} words.`,
+          "Keep what a reviewer needs that the code cannot show: why the change is wanted, the risk, the decisions that are not obvious, and how it was validated.",
+          "Drop anything the code already shows.",
+          "Output only the rewritten text. Do not explain the change.",
+        ].join(" "),
+        messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
+      })
+      .result();
+    if (message.stopReason !== "stop") {
+      throw new Error(`the model stopped early: ${message.stopReason}`);
+    }
+    const draft = message.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("")
+      .trim();
+    if (!draft) throw new Error("the model returned no text");
+    return draft;
+  };
+
+  const slopGate = createSlopGate({
+    classify: classifySlop,
+    shrink: shrinkSlop,
+    enabled: () => slopGateEnabled,
+    signal: () => lastCtx?.signal,
+    onVerdict: (verdict, request) => {
+      slopVerdicts.push({ at: Date.now(), request, verdict });
+      if (slopVerdicts.length > 20) slopVerdicts.shift();
+      // The tuning corpus: every verdict, allowed or held, with each check's
+      // probability. Thresholds get moved from this file, not from memory.
+      const record = {
+        ts: new Date().toISOString(),
+        method: request.method,
+        endpoint: request.endpoint,
+        ok: verdict.ok,
+        surfaces: verdict.fields.map((field) => ({
+          surface: field.surface,
+          words: wordCount(field.text),
+        })),
+        probabilities: verdict.probabilities ?? {},
+        hits: verdict.hits.map((hit) => hit.rule),
+        secondRead: verdict.hits.some((hit) => hit.rule === "second-read"),
+        skipped: verdict.decisionSkipped,
+      };
+      try {
+        // Synchronous on purpose: a `-p` run can exit before an async append
+        // flushes, and a tuning corpus that drops rows is worse than none.
+        appendFileSync(
+          path.join(os.homedir(), ".pi", "agent", "slop-gate.jsonl"),
+          `${JSON.stringify(record)}\n`,
+        );
+      } catch {
+        // Logging never affects the verdict.
+      }
+      if (!verdict.ok) {
+        const rules = [...new Set(verdict.hits.map((hit) => hit.rule))].join(", ");
+        notifyUser(
+          `Slop gate blocked ${verdict.fields[0]?.label ?? "a write"}: ${rules}`,
+          "warning",
+        );
+      }
+    },
+  });
+  const client = new GitHubClient({ token, outbound: (request) => slopGate.check(request) });
   // The user stopped a run. A notice that lands while held is appended for
   // the next prompt instead of starting a run they just cancelled.
   let held = false;
@@ -2116,6 +2242,7 @@ export default function githubExtension(pi: ExtensionAPI) {
       "Use github_pr search to find pull requests by keyword; search spans open and closed states by default.",
       "Do not review code from API diffs. Use github_pr inspect for refs, SHAs, discussion, and CI context, then clone or fetch the repository and diff locally.",
       "Prefer github_pr update_comment over posting a corrective follow-up when fixing your own PR conversation comment.",
+      `A pull request body carries only what a reviewer cannot get from reading the code: why, risk, the one non-obvious decision, and how it was validated. Above ${RECONSIDER_MIN_WORDS} words the gate shows you the same body at half the length before it posts. If the extra words do not buy the reviewer something, post the short one. A title stays under ${TITLE_CHAR_BUDGET} characters.`,
     ],
     parameters: PullRequestParams,
     async execute(_id, params: PullRequestInput, signal) {
@@ -2137,6 +2264,7 @@ export default function githubExtension(pi: ExtensionAPI) {
       "github_review submit and comment require expected_head_sha from the locally reviewed checkout and reject stale reviews when the PR head changes. resolve_thread and unresolve_thread do not pin a head — resolving is a conversation action, not code feedback.",
       "Resolve a thread after addressing its feedback with resolve_thread, passing any inline comment in the thread (comment ID or #discussion_r URL) or the thread node ID from list_threads. Use list_threads to see which threads are still open before resolving. pr_number is optional for resolve_thread/unresolve_thread: omit it with a thread node ID, or omit it when resolving by comment (the PR is looked up automatically).",
       "Prefer github_review update_comment or update_review for corrections and formatting fixes. Reply when the discussion genuinely advances; delete only accidental or misplaced comments.",
+      "Every review body, inline comment, and reply is read by a decision model before it posts. Canned acknowledgements, praise, significance claims, summary paragraphs, and template scaffolding are rejected. Say the finding and stop.",
     ],
     parameters: ReviewParams,
     async execute(_id, params: ReviewInput, signal) {
@@ -2155,6 +2283,7 @@ export default function githubExtension(pi: ExtensionAPI) {
       "Use github_issue for issue lifecycle and discussion; use github_pr for pull requests even though GitHub stores PR conversation comments as issue comments internally.",
       "Use github_issue search to find issues by keyword before creating one — duplicates hide in closed issues, and search spans open and closed by default.",
       "Prefer github_issue update_comment over posting a corrective follow-up when fixing your own issue comment.",
+      "Issue bodies and comments are read by a decision model before they post. Canned acknowledgements, praise, significance claims, and template scaffolding are rejected.",
     ],
     parameters: IssueParams,
     async execute(_id, params: IssueInput, signal) {
@@ -2231,6 +2360,56 @@ export default function githubExtension(pi: ExtensionAPI) {
         sections.length > 0 ? sections.join("\n\n") : "No active CI or PR watches.",
         "info",
       );
+    },
+  });
+
+  pi.registerCommand("slop-gate", {
+    description: "Show, mute, or inspect the gate on outbound GitHub text: /slop-gate [on|off|log]",
+    handler: async (args, ctx) => {
+      const verb = args.trim();
+      if (verb === "on" || verb === "off") {
+        slopGateEnabled = verb === "on";
+        ctx.ui.notify(`Slop gate ${verb}.`, "info");
+        return;
+      }
+      if (verb === "log") {
+        if (slopVerdicts.length === 0) {
+          ctx.ui.notify("The slop gate has not seen a write this session.", "info");
+          return;
+        }
+        ctx.ui.notify(
+          slopVerdicts
+            .map((entry) => {
+              const state = entry.verdict.ok ? "pass" : "block";
+              const probability =
+                entry.verdict.probability === undefined
+                  ? "no model"
+                  : `${entry.verdict.probability.toFixed(2)}`;
+              const rules = entry.verdict.hits.map((hit) => hit.rule).join(", ") || "clean";
+              return `${new Date(entry.at).toLocaleTimeString()} ${state} ${entry.request.method} ${entry.request.endpoint} — ${probability} (${rules})`;
+            })
+            .join("\n"),
+          "info",
+        );
+        return;
+      }
+
+      const classifier = lastCtx?.modelRegistry.getModelOfType(
+        "classifier",
+        "typesafe",
+        "jev-latest",
+      );
+      const last = slopVerdicts.at(-1);
+      const lines = [
+        `Slop gate: ${slopGateEnabled ? "on" : "off"}`,
+        `Decision model: ${classifier ? "typesafe/jev-latest" : "unavailable (deterministic rules only)"}`,
+        `Checks: ${JEV_CHECKS.length} model questions, ${SLOP_PROBABILITY_THRESHOLD.toFixed(2)} slop threshold · second read from ${RECONSIDER_MIN_WORDS} words · title budget ${TITLE_CHAR_BUDGET} chars`,
+        `Verdicts this session: ${slopVerdicts.length} · log ${path.join(os.homedir(), ".pi", "agent", "slop-gate.jsonl")}`,
+        last
+          ? `Last: ${last.verdict.ok ? "pass" : "block"} ${last.request.method} ${last.request.endpoint}${last.verdict.hits.length ? ` (${last.verdict.hits.map((hit) => hit.rule).join(", ")})` : ""}`
+          : "Last: none",
+      ];
+      ctx.ui.notify(lines.join("\n"), slopGateEnabled ? "info" : "warning");
     },
   });
 }

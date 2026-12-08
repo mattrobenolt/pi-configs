@@ -13,7 +13,7 @@
     "git:github.com/nicobailon/pi-subagents",
     "git:github.com/baskingspot/skills"
   ],
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.8.0",
   "defaultProvider": "fireworks",
   "defaultModel": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
   "defaultThinkingLevel": "max",
@@ -28,7 +28,6 @@
   ],
   "enabledModels": [
     "anthropic/claude-mythos-5-2",
-    "anthropic/claude-mythos-5-1",
     "anthropic/claude-opus-5-5",
     "anthropic/claude-sonnet-5-5",
     "anthropic/claude-haiku-5-5",
@@ -37,13 +36,13 @@
     "fireworks/accounts/fireworks/models/glm-5p3",
     "fireworks/accounts/fireworks/models/kimi-k3p1-pro",
     "fireworks/accounts/fireworks/models/minimax-m3",
-    "fireworks/accounts/fireworks/models/qwen3p8-max",
     "fireworks/accounts/fireworks/models/qwen4-max",
     "google/gemini-3.8-flash",
     "openai/gpt-6-astra",
     "openai/gpt-6-luna",
     "openai/gpt-6.1-sol",
-    "google/gemini-4-neon"
+    "google/gemini-4-neon",
+    "fireworks/accounts/fireworks/models/inkling-2-small"
   ],
   "steeringMode": "all",
   "quietStartup": true,
@@ -56,6 +55,7 @@
   "doubleEscapeAction": "tree",
   "followUpMode": "all",
   "terminal": {
+    "images": "kitty",
     "showTerminalProgress": true,
     "imageWidthCells": 80
   },
@@ -72,7 +72,6 @@
     "-skills/simplify/SKILL.md",
     "-skills/skill-creator/SKILL.md"
   ],
-  "showCacheMissNotices": true,
   "hideThinkingBlock": true,
   "tuiMode": "fullscreen",
   "cacheWarming": "streaming",
@@ -136,6 +135,13 @@
     "{version}"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"git:github.com/nicobailon/pi-subagents\",\"scope\":\"user\"}": "0.90.0"
+    "{\"source\":\"git:github.com/nicobailon/pi-subagents\",\"scope\":\"user\"}": "0.90.0",
+    "{\"source\":\"git:github.com/championswimmer/pi-cache-graph\",\"scope\":\"user\"}": "1.2.2"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
   }
 }

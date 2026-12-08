@@ -20,3 +20,6 @@ mcp-cache.json
 mcp-onboarding.json
 models-store.json
 pi-subagents/
+
+# slop gate tuning log (machine-local verdicts)
+/slop-gate.jsonl

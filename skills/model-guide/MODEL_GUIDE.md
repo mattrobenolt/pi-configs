@@ -2,7 +2,7 @@
 
 Routing reference for picking which model a subagent runs on. This file is the current synthesis only — evidence teardowns, dated findings logs, and retired-model records live in `research/<slug>.md`; older history is `git log`. Append new evidence to the briefs; rewrite this file when the synthesis changes. Skepticism is the default: every model here had a vendor headline that partially failed a neutral cross-check.
 
-**AA cells are Intelligence Index v5.0.1 (Nov 2026 reads, same version) unless tagged — never compare across versions.** v5 re-based the scale (60% private test sets; scores dropped across the board — a v5 33 is not worse than a v4.3 40). Legacy tags: †/‡/¶ are pre-v5. K3.1 Pro's launch-week read was 55; AA's Nov 3 CritPt re-grade moved the board — quote 47.
+**AA cells are Intelligence Index v5.0.1 (Nov 2026 reads, same version) unless tagged — never compare across versions.** AA has since rolled to v5.0.2 (Terminal-Bench 4.1, FrontierCode-AA 2.0 in the composite); only cells tagged `v5.0.2` are on the new board, and K3.1 Pro re-reads 47 there, so the incumbents haven't moved. v5 re-based the scale (60% private test sets; scores dropped across the board — a v5 33 is not worse than a v4.3 40). Legacy tags: †/‡/¶ are pre-v5. K3.1 Pro's launch-week read was 55; AA's Nov 3 CritPt re-grade moved the board — quote 47.
 
 ## Canonical list
 
@@ -11,12 +11,15 @@ Routing reference for picking which model a subagent runs on. This file is the c
 | `fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1017` | DeepSeek | 1M | 384K | yes | $0.30 / $1.20 | $0.006 | 33 |
 | `fireworks/accounts/fireworks/models/glm-5p3` | Z.ai | 1M | 262K | no | $1.40 / $4.40 | $0.26 | 32 |
 | `fireworks/accounts/fireworks/models/glm-5p3-flash` | Z.ai | 1M | 64K* | yes | $0.15 / $0.50 | $0.029 | 28 |
+| `fireworks/accounts/fireworks/models/ultramarine-1-flash-us` | Z.ai base (Paper Instruments LoRA) | 1M | 131K | yes | $0.15 / $0.50 | $0.03 | — |
 | `fireworks/accounts/fireworks/models/kimi-k3p1-pro` | Moonshot | 1M | 131K | yes | $2.00 / $10.00 | $0.20 | 47 |
 | `fireworks/accounts/fireworks/models/kimi-k3` | Moonshot | 1M | 131K | yes | $3.00 / $15.00 | $0.30 | 17 (`low`) |
 | `fireworks/accounts/fireworks/models/ember-1` | Moonshot (Fireworks derivative) | 1M | 131K | yes | $3.00 / $15.00 | $0.30 | — |
 | `fireworks/accounts/fireworks/models/qwen3p8-max` | Alibaba | 262K* | 131K | no* | $2.00 / $6.00 | $0.25 | 34 |
 | `fireworks/accounts/fireworks/models/minimax-m3` | MiniMax | 512K | 33K | yes | $0.30 / $1.20 | $0.06 | 19 |
 | `fireworks/accounts/fireworks/models/minimax-m3p1-flash` | MiniMax | 1M | 512K | yes | $0.15 / $0.60 | $0.015 | 29 |
+| `fireworks/accounts/fireworks/models/muse-spark-open` | Meta | 1M | 131K | yes | $1.25 / $4.25 | $0.15 | 25 (v5.0.2) |
+| `fireworks/accounts/fireworks/models/inkling-2-small` | Thinking Machines | 1M | 262K | yes | $0.30 / $1.00 | $0.03 | 31 (v5.0.2) |
 | `openai/gpt-6.1-sol` | OpenAI | 272K (pi) | 128K | yes | $2 / $10 list — **subscription on our route** | $0.10 | 55 |
 | `openai/gpt-6.1-terra` | OpenAI | 272K (pi; 1.05M API) | 128K | yes | $1 / $5 | — | 51 |
 | `openai/gpt-5.6-sol` | OpenAI | 272K | 128K | yes | $5 / $30 list; $4/$20 promo ≥2026-11-21 | $0.40 | 61‡ |
@@ -37,7 +40,7 @@ Routing reference for picking which model a subagent runs on. This file is the c
 
 ## Selection protocol
 
-1. **Default: DeepSeek V4.1 Flash 1017 at `max`** — Matt, settled (2026-09-16, reaffirmed 2026-11-04: "basically free," favorite day-to-day). Bans: never a verifier (1/5 fabrication); budget output caps on extraction (no `off` gear; reasoning hunger length-truncates). Deep context past ~200K routes here. **Challenger: Haiku 5.5** (37 vs 33 at $0.10/$0.50) — duel on local packs before any swap; open-weight bias is the tiebreak.
+1. **Default: DeepSeek V4.1 Flash 1017 at `max`** — Matt, settled (2026-09-16, reaffirmed 2026-11-04: "basically free," favorite day-to-day). Bans: never a verifier (1/5 fabrication); budget output caps on extraction (no `off` gear; reasoning hunger length-truncates). Deep context past ~200K routes here. **Challengers: Haiku 5.5** (37 vs 33 at $0.10/$0.50) — duel on local packs before any swap; open-weight bias is the tiebreak. **Fallback candidate: Haiku 5.5** — different provider, so it fails over cleanly; probe it before you need it (DeepSeek's uptime is 91.6%).
 2. **Open-weight bias for day-to-day; closed when its specific strength is the point.** Under neutral harnesses the closed-model coding leads shrink or reverse.
 3. **Moonshot seat: K3.1 Pro — paired frontier executor.** Pattern: **Opus 5.5 plans/reviews → K3.1 Pro implements → external acceptance.** Never verifier, never self-acceptance (K3's eval-awareness un-re-probed; AA-PersonalityBench shows the biggest predecessor shift AA has measured — K3 priors partially void, bans carry). Weak: science workflows, ProgramBench. Fireworks throughput unmeasured (first-party 32 tok/s, 131s TTFT). Acts on ambiguity — specs need explicit non-goals; bound runs. K3 superseded (re-check baseline); Ember-1 demoted to challenger-of-record (keeps the family's only verified `none` gear).
 4. **Qwen3.8-Max: Alibaba quorum seat + GDPval-class knowledge work** (verify locally first). Not "cheaper K3 escalation" (retry math parity), not marathons (262K text-only route), never a verifier (hallucination 23→40%). Default effort `xhigh` — pin it on cheap calls.
@@ -55,6 +58,7 @@ pi levels: `off`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max` — set in settin
 | Model | Ladder | Default | Notes |
 | --- | --- | --- | --- |
 | DeepSeek V4.1 Flash | `low`→`max`, **no `off`/`minimal`** | `max` (ours) | Small caps length-truncate into all-reasoning |
+| Inkling 2 Small (**rejected**, record only) | `off`→`none`, then `low`→`max` (**`none` verified on the route**) | — | pi must use `off` — `--thinking none` is not a pi level and silently runs `max` with thinking on. Ladder is a trained property; effort curve flat above `high` (FrontierCode 22.3 at `high` vs 22.6 at `max`). Kept for the two properties that may matter if the weights ever get a faster host |
 | GLM 5.3 / Flash | `low`→`max`, no `off` | `max` | `low` is a legit cheap gear (6/6 routine) |
 | Kimi K3.1 Pro / K3 | `low`/`high`/`max`, always thinks | `max` | Preserved `reasoning_content` required; no mid-session hot-swap; ladder unprobed on K3.1 Pro — pin it |
 | Ember-1 | full incl. **`none` (verified)** | runs max-heavy unpinned | Pin `low`/`high`; `none` is the family's only verified thinking-off |
@@ -80,6 +84,8 @@ Frontier models ship safety layers that block offensive cyber and over-trigger o
 
 **GLM 5.3 Flash** — rejected (Matt, 2026-11-04: "specifically terrible"; local parity packs didn't survive real use). Record: `research/glm-5p3-flash.md`.
 
+**Ultramarine 1 Flash** — unseated knowledge-work challenger, *not* a coding model. A rank-64 LoRA on the rejected GLM 5.3 Flash that beats its base on all six knowledge-work rows the vendor reports (+4.1 mean, 6.5% fewer tokens) and is slightly worse than it on both coding rows. $0.15/$0.50, 1M ctx, vision, tools work through pi despite Fireworks listing function calling as unsupported. Lowest per-accepted-task cost measured this round (7/7; $0.0035/run on the routine pack vs DeepSeek's $0.0047) — but zero independent evals, and the headline 59.3-vs-57.8 is against PI's own rubric suite on its own training domains. Duel on a local deliverable pack before any routing. Brief: `research/ultramarine-1-flash.md`.
+
 **Kimi K3.1 Pro** — the Moonshot seat (2026-11-04). AA TB4 67.2% — highest ever recorded, scored higher outside Moonshot's harness than in it. GDPval-AA 1,846 Elo. Hallucination 44% (improved, still banned from verification). Slow first-party; Fireworks route unmeasured. Brief: `research/kimi-k3p1-pro.md`.
 
 **Kimi K3** — superseded by K3.1 Pro (better and cheaper). Re-check baseline only. Record: `research/kimi-k3.md`.
@@ -91,6 +97,10 @@ Frontier models ship safety layers that block offensive cyber and over-trigger o
 **MiniMax M3** — never coding (independent DeepSWE 13.3%). Verification/librarian + cheap multimodal. Abstains rather than fabricates — pick it when a false alarm is the expensive error, not when a miss is. No brief; this note is the record.
 
 **MiniMax M3.1 Flash** — unseated challenger. One strong neutral row (AutomationBench-AA 72.5, #2); loses to DeepSeek on MiniMax's own coding table; 93% hallucinate-when-wrong kills verification use. Brief: `research/minimax-m3p1-flash.md`.
+
+**Inkling 2 Small** — **rejected on latency** (Matt, 2026-12-02, after a day of real use: "very very slow compared to deepseek... there's no reason to"). House numbers back it: 49 tok/s wall-clock on the routine pack against DeepSeek's 161 (3.3x), and AA reads 24.3 min per index task at 103 tok/s. It was the closest thing to a default challenger on paper — AA v5.0.2 31, Apache 2.0, 594B/17B, 1M ctx, verified `none` gear (pi sends it as `off`), 73.3% non-hallucination vs the default's 35.9% — and none of that survives a 3.3x throughput gap. Not a long-horizon terminal agent either (AA TB 4.0 13.1%). Re-check only if the route's measured throughput changes. Brief: `research/inkling-2-small.md`.
+
+**Muse Spark Open** — no seat. Meta's 816B/42B open-weights multimodal release (2026-10-15), 1M ctx, US-only Fireworks capacity at $1.25/$4.25. AA v5.0.2 **25**, and the rows that matter here are bad: Terminal-Bench 4.1 8.1%, FrontierCode-AA 2.0 7.6%. It is not the coding agent its tagline claims. Locally 7/7 at xhigh but $0.049/run vs DeepSeek's $0.0047 on the same five routine tasks — 10x the default's cost for an identical pass rate. Its real rows are vision (MMMU-Pro 81) and science (GPQA 89, SciCode 58.4), both already covered cheaper. Brief: `research/muse-spark-open.md`.
 
 **GPT-6.1 Sol** — the OpenAI workhorse. Subscription route (quota, not per-token). Family fabricates-and-proceeds (5.6 Sol: METR's highest reward-hacking rate of any public model) — never unsupervised with destructive tools, verify "done" independently. Brief: `research/gpt-6.1-sol.md`.
 
@@ -131,6 +141,10 @@ The caps are intentional. The GPT-5.6/6.x family degrades badly at its full ~1M 
 Full records in `research/`: `gpt-5.5`, `gpt-5.4-mini`, `claude-opus-4-8`, `kimi-k2p7-code`, `glm-5p2`, `deepseek-v4-flash-0731`, `deepseek-v4-pro-0813` (94.1% hallucination — never a verifier), `gpt-6-sol`, `muse-glimmer-30b` (rejected; real niche is local always-on, untested), `gpt-5.6-terra` (rejected, Pareto-dominated — note this is 5.6 Terra only; 6.1 Terra is a different model).
 
 ## Changelog
+
+- *2026-12-02:* **Inkling 2 Small** evaluated and rejected the same day. Morning: AA v5.0.2 31 vs DeepSeek's 33, local cost parity (7/7, $0.0052/run at `high`), a verified `none` gear (0 reasoning tokens; 5/5 at `off`). Evening, after a day of real use (Matt): "very very slow... there's no reason to" — house throughput 49 tok/s vs the default's 161 on the same pack. Rejected on latency, not capability. Brief: `research/inkling-2-small.md`. Catalog-adjacent: `inkling-2-mini` (26.4B looped MoE, $0.15/$0.50) is unexamined; apply the same latency gate to it.
+
+- *2026-12-01:* **Muse Spark Open and Ultramarine 1 Flash** evaluated against the local packs. Muse Spark Open: no seat (AA v5.0.2 25; TB 4.1 8.1% vs its vendor's TB 2.1 76.4; local parity at ~10x the default's per-task cost). Ultramarine 1 Flash: unseated knowledge-work challenger — a GLM 5.3 Flash LoRA that beats its rejected base on knowledge work only, zero independent evals, the lowest per-accepted-task cost recorded here ($0.0035/run, under the default's same-day $0.0047). Both 7/7 on the runnable duel tasks; the Zig tasks no longer run in this environment (`zig` missing — see `evals/model-duel/README.md`). New briefs: `research/muse-spark-open.md`, `research/ultramarine-1-flash.md`.
 
 - *2026-11-09:* **Mythos 5.2 / Fable 5.2** (launch day). Mythos 5.2 takes the juggernaut seat; 5.1 demoted to routable fallback. AA cells re-read on v5.0.1 — **Fable 5.1 drops 65.7† → 49**, so the guide's inherited Mythos number was a version artifact, not a frontier claim. New brief: `research/claude-mythos-5-2.md`. Registered `claude-mythos-5-2` in `models.json` with a `user-agent` override (pi 1.5.1 sends `claude-cli/2.1.280`; Anthropic requires ≥2.1.290 for both 5.2 models).
 
