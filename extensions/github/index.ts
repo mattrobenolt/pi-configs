@@ -1901,18 +1901,28 @@ export default function githubExtension(pi: ExtensionAPI) {
     const model = ctx.model;
     if (!model) throw new Error("no chat model in this context");
     const words = wordCount(text);
-    const budget = Math.max(120, Math.floor(words / 2));
+    // A hard ceiling the rewrite has to count against, not a fraction it can
+    // drift past. 200 words covers the longest accepted body in the corpus.
+    const budget = Math.min(200, Math.max(120, Math.floor(words / 2)));
     // No timeout, no pinned model, no retry ladder, no output cap: the rewrite
     // is a quality step, so it runs on the session model for as long as it
     // takes. Omitting maxTokens makes pi use the model's own limit.
     const message = await registry
       .streamSimple(model, {
         systemPrompt: [
-          `Rewrite this text in at most ${budget} words.`,
-          "Keep what a reviewer needs that the code cannot show: why the change is wanted, the risk, the decisions that are not obvious, and how it was validated.",
-          "Drop anything the code already shows.",
-          "Output only the rewritten text. Do not explain the change.",
-        ].join(" "),
+          `Rewrite this pull request description so a reviewer can decide quickly. Hard limit: ${budget} words. Count the words before you answer.`,
+          "",
+          "Order:",
+          "1. One sentence: what changed, and in what component.",
+          "2. Why the change is wanted: what goes wrong today, what requirement changed, or what was measured. If the original does not say, omit this section entirely and never write a sentence about its absence.",
+          "3. Any behaviour change, risk, or tradeoff a reviewer must weigh, before any walkthrough of the code. If there is none, say so in one clause.",
+          "4. Only decisions a reviewer cannot see in the diff.",
+          '5. One sentence: what ran and whether it passed, or just "tests pass". Never list commands or per-suite counts.',
+          "",
+          "Delete everything the diff already shows: file-by-file changes, renames, what moved where.",
+          "Never mention another pull request as a base, a predecessor, or a member of a stack. If this change depends on one, the base branch already shows it.",
+          "Keep every issue reference (#N), URL, identifier, and number that a decision depends on. Output only the rewritten description.",
+        ].join("\n"),
         messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
       })
       .result();
@@ -2242,7 +2252,8 @@ export default function githubExtension(pi: ExtensionAPI) {
       "Use github_pr search to find pull requests by keyword; search spans open and closed states by default.",
       "Do not review code from API diffs. Use github_pr inspect for refs, SHAs, discussion, and CI context, then clone or fetch the repository and diff locally.",
       "Prefer github_pr update_comment over posting a corrective follow-up when fixing your own PR conversation comment.",
-      `A pull request body carries only what a reviewer cannot get from reading the code: why, risk, the one non-obvious decision, and how it was validated. Above ${RECONSIDER_MIN_WORDS} words the gate shows you the same body at half the length before it posts. If the extra words do not buy the reviewer something, post the short one. A title stays under ${TITLE_CHAR_BUDGET} characters.`,
+      `A pull request body carries only what a reviewer cannot get from reading the code: why, risk, the one non-obvious decision, and how it was validated. A body that only says what changed is rejected: state what goes wrong today, what requirement changed, or what was measured. Above ${RECONSIDER_MIN_WORDS} words the gate shows you the same body at half the length before it posts. If the extra words do not buy the reviewer something, post the short one. A title stays under ${TITLE_CHAR_BUDGET} characters.`,
+      "Do not describe stack membership in the body — no 'stacked on #N', no Stack section. The stack panel shows position when the PR is in a stack, and the sentence is false when it is not. Use create_stack to put PRs in a stack.",
     ],
     parameters: PullRequestParams,
     async execute(_id, params: PullRequestInput, signal) {
@@ -2284,6 +2295,7 @@ export default function githubExtension(pi: ExtensionAPI) {
       "Use github_issue search to find issues by keyword before creating one — duplicates hide in closed issues, and search spans open and closed by default.",
       "Prefer github_issue update_comment over posting a corrective follow-up when fixing your own issue comment.",
       "Issue bodies and comments are read by a decision model before they post. Canned acknowledgements, praise, significance claims, and template scaffolding are rejected.",
+      "An issue body describes the problem, not the fix: what is wrong, how it shows up, how to reproduce it, what it costs. Do not prescribe the change; the solution belongs in the pull request.",
     ],
     parameters: IssueParams,
     async execute(_id, params: IssueInput, signal) {

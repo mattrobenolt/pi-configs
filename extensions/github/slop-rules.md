@@ -55,8 +55,28 @@ fixtures after any wording change.
 | `says-something` | ≤ 0.25     | non-answers 0.05-0.06; terse real replies 0.50-0.79 |
 | `self-narration` | ≥ 0.70     | 2/161 human at 0.50, none at 0.70                   |
 
+`solution-first` implements "an issue describes the problem, the PR describes the
+fix". The question is not "does it mention a fix" — Matt's own issues carry
+acceptance criteria and they pass — it is "could a reader implement from this
+without understanding the problem". Measured against 47 real issue bodies:
+none fire; the highest is 0.75, an issue that already names the fields it wants.
+Four synthetic solutions-only issues score 0.88-0.89.
+
+`why` is the "what, not why" check, and it only applies to bodies. It catches a
+description that narrates the mechanics and never says what is wrong today,
+what requirement changed, or what was measured. It does not catch a shallow
+reason: exosphere-zig#700's first body said it was "replacing the listener-level
+metric with a branch-attributed one" and scored 0.11, because that is a purpose
+clause even though it explains nothing. Bodies with no motivation at all are
+what this rule is for; the 4 human hits are mattrobenolt #234 and #453,
+joemiller #25, and mble #24, each of which states no reason.
+
 `slop` applies to titles as well; the rest need prose. `ci-prophecy` exists
-because models love to say what CI is going to do instead of running it.
+because models love to say what CI is going to do instead of running it;
+`ci-recap` is the other half, the body that reports the tally afterwards
+("246 in the tls build and 186 with 60 skipped", eight command lines). Matt
+calls that restating CI his biggest complaint. It costs 20 of 106 human bodies,
+all of which recite the tally; he accepted that knowingly.
 `says-something` is inverted on purpose: the question is positive, and a low
 probability means the text adds nothing.
 
@@ -78,6 +98,14 @@ probability means the text adds nothing.
 Templates are exempt on pull request bodies on purpose: real bodies in this
 corpus carry `<!-- PCI template -->` and `<details>` blocks by house
 convention.
+
+`stack-narration` and `stack-section` come from a body that said "Stacked on
+#699 in stack #690" while GitHub's stack panel already showed it. The claim is
+redundant when the PR is in a stack and false when it is not, so the body does
+not get to make it. Cost: 8 of 106 human bodies fire, all of them mattrobenolt's
+and mble's own stack notes ("stacks on #40", "in stack #685", "**Stack**").
+Matt asked for the rule knowing that; the message says how to fix it. "The call
+stack on the reader thread" does not fire.
 
 `template-shape` is the changelog detector, and it is structural because every
 model question about packaging failed: "headings and bullets the content does
@@ -104,22 +132,43 @@ verbosity instead of judging it failed:
 | faithful compression, "keep every fact"    | 16% shorter              | 8-23% shorter               |
 
 The model cannot decide "longer than the reviewer needs" because it does not
-know what the reviewer needs. So the gate asks the author instead: over 200
-words, a model writes the same content at half the length, both versions are
-shown, and the author either posts the short one or sends the same text again.
-A retry with the same text (whitespace ignored) goes through.
+know what the reviewer needs. So the gate does not decide. Over 200 words it
+rewrites the body under an editorial standard and shows both:
 
-### The second read runs on the session model
+1. One sentence: what changed, in what component.
+2. Why it is wanted. If the original does not say, the section is omitted — the
+   rewrite never invents a reason and never announces the absence.
+3. Behaviour change, risk, or tradeoff, before any walkthrough.
+4. Only decisions the diff cannot show.
+5. One sentence of validation, no command lists or per-suite counts.
 
-It used to borrow whatever model the session had, fail open on a token
-exhaustion, and later pin a cheap model and a 20 s timeout. Both were wrong:
-the timeout was a latency preference nobody asked for, and fail-open is how the
-exosphere-zig#700 body got through.
+It deletes stack narration, file-by-file mechanics, and renames. The author
+either posts the rewrite or sends their own text again; a retry with the same
+text (whitespace ignored) goes through.
+
+Measured through the live tool on the three bodies that prompted this, before →
+after: handoff#41 497 → 164 words, handoff#43 529 → 175, exosphere-zig#700
+287 → 111. Each draft passes every check (no deterministic hits, `ci-recap`
+0.01-0.04, `why` 0.09-0.24), where the originals failed `ci-recap` and two of
+them also failed the template and stack rules. Four of Matt's own bodies
+rewritten as a control (169-528 words): all four stay clean, none gained a
+check failure.
+
+Cost: 72 of 106 real human bodies are over 200 words (median 294), so the hold
+is common. It is a hold, not a rejection.
+
+### The draft is not a copy
+
+It took a local `#257` and rendered it as `rustls/rustls#257` in one real case,
+so the message never calls it the same content. `draftFidelity` compares issue
+references and URLs (listed when dropped or invented) and counts identifiers and
+numbers the shorter body leaves out, so the author checks the differences
+instead of trusting the rewrite.
 
 Now it uses the session model with no timeout and no output cap: `maxTokens` is
 omitted, so pi uses the model's own limit. A model that ignores "no thinking"
-is slow, not broken. If it still returns nothing, the write is blocked with the
-reason and nothing is sent.
+is slow, not broken. If it returns nothing, the write is blocked with the reason
+and nothing is sent.
 
 ## Steals from `~/code/mi`
 

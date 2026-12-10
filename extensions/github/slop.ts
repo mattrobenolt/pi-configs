@@ -96,9 +96,9 @@ export type SlopClassifier = (
 ) => Promise<Record<string, number>>;
 
 /**
- * States the same content in at most half the words. It is not a judge: its
- * output is put beside the draft so the author decides which one earns its
- * place.
+ * Rewrites the text in roughly half the words. It is not a judge and it is not
+ * faithful: its output is put beside the draft so the author decides which one
+ * earns its place. `draftFidelity` reports the facts it dropped or invented.
  */
 export type SlopShrinker = (text: string, signal?: AbortSignal) => Promise<string>;
 
@@ -189,6 +189,21 @@ export const JEV_CHECKS: readonly JevCheck[] = [
     note: "Matt's ask: models love to say what CI is going to say. Crafted predictions 0.95-0.99; human maximum 0.63",
   },
   {
+    id: "ci-recap",
+    question: {
+      type: "bool",
+      instructions:
+        "Does this text restate test, build, or CI results — naming commands and quoting per-suite pass and skip counts — instead of saying in a sentence whether it works?",
+      criteria: {
+        true: "It recites the commands and their counts.",
+        false: "It says the tests pass or names the failure, without the tally.",
+      },
+    },
+    threshold: 0.85,
+    fix: "Say whether it works in one sentence, or name the failure. CI already reports the tally; the body does not need to repeat it",
+    note: "Reciting bodies 0.97 (pr43, pr41); a one-line outcome 0.05; 20/106 human bodies fire, which is the pattern Matt called his biggest complaint",
+  },
+  {
     id: "praise",
     question: {
       type: "bool",
@@ -219,6 +234,38 @@ export const JEV_CHECKS: readonly JevCheck[] = [
     firesWhen: "below",
     fix: "Answer the point or report the result. A promise to look into it is not a comment",
     note: "Non-answers 0.05-0.06; terse real replies 0.50-0.79; one human hit in 161 ('bugbot run')",
+  },
+  {
+    id: "why",
+    question: {
+      type: "bool",
+      instructions:
+        "Is this description purely mechanical — it says what was added, moved, renamed, or replaced, and treats the change as self-evidently wanted?",
+      criteria: {
+        true: "It narrates the mechanics and never says why the change is wanted.",
+        false: "It says why the change exists, not only what it does.",
+      },
+    },
+    threshold: 0.85,
+    fix: "State why the change is wanted: what goes wrong today, what requirement changed, or what was measured. The diff already says what changed",
+    note: "No-motivation bodies 0.92-0.98; 4/106 human bodies fire, each of them a what-only body with no reason stated",
+    surfaces: ["pr-body", "issue-body"],
+  },
+  {
+    id: "solution-first",
+    question: {
+      type: "bool",
+      instructions:
+        "Is this issue mostly a proposed solution — could a reader implement from it without first understanding the problem it solves?",
+      criteria: {
+        true: "The solution carries the issue; the problem is thin or implied.",
+        false: "The problem carries the issue; any fix mentioned is secondary.",
+      },
+    },
+    threshold: 0.8,
+    fix: "Describe the problem: what is wrong, how it shows up, how to reproduce it, and what it costs. Leave the fix to whoever picks it up; a fix in the issue is a PR written in the wrong place",
+    note: "Solution-only issues 0.88-0.89; 0/47 real issue bodies fire (highest 0.75, a body that already lists the fields to add)",
+    surfaces: ["issue-body"],
   },
   {
     id: "self-narration",
@@ -318,6 +365,20 @@ export const LEXICAL_CHECKS: readonly LexicalCheck[] = [
     pattern:
       /\b(?:let me know|happy to|want me to|feel free to|should i|shall i|i can also|hope (?:this|that) helps)\b/i,
     detail: "invites feedback or offers follow-up work; end on the content",
+  },
+  {
+    id: "stack-narration",
+    pattern:
+      /\b(?:stack(?:ed|s)? on #\d+|this (?:pr|branch|change) stacks|in stack #\d+|stack #\d+|part of (?:the )?stack|based on #\d+)\b/i,
+    detail:
+      "stack membership is the stack panel's job: drop the sentence. If this PR belongs in a stack, create it with create_stack; if it already is, the panel shows its position",
+    surfaces: ["pr-body", "issue-body"],
+  },
+  {
+    id: "stack-section",
+    pattern: /^\s*(?:#{1,6}\s*)?\*\*stack\*\*/im,
+    detail: "the body does not need a Stack section; the stack panel shows it",
+    surfaces: ["pr-body", "issue-body"],
   },
   {
     id: "meta-narration",
@@ -542,6 +603,73 @@ export interface SlopGate {
   audit(request: OutboundRequest): Promise<GateVerdict>;
 }
 
+const FIDELITY_URL = /https?:\/\/[^\s)\]>"']+/g;
+const FIDELITY_REF = /(?:[\w.-]+\/[\w.-]+)?#\d+/g;
+const FIDELITY_CODE = /`([^`\n]+)`/g;
+const FIDELITY_NUMBER = /(?<![\w.#/-])\d+(?:\.\d+)?(?![\w%])/g;
+const FIDELITY_MAX_REPORTED = 5;
+
+function uniqueTokens(tokens: string[]): string[] {
+  return [...new Set(tokens.map((token) => token.replace(/[.,;:]+$/, "")))];
+}
+
+/**
+ * The facts a shorter draft must not lose: issue references, URLs, code spans,
+ * and measured numbers. A draft that turns a local `#257` into a link to
+ * another repository is a different claim, not a shorter one.
+ */
+export function draftFidelity(
+  original: string,
+  draft: string,
+): { missing: string[]; added: string[]; droppedDetails: number } {
+  const refs = (text: string) => uniqueTokens(text.match(FIDELITY_REF) ?? []);
+  const urls = (text: string) => uniqueTokens(text.match(FIDELITY_URL) ?? []);
+  const codes = (text: string) =>
+    uniqueTokens(
+      [...(text.matchAll(FIDELITY_CODE) as Iterable<RegExpMatchArray>)].map((match) =>
+        match[1]!.trim(),
+      ),
+    );
+  // Numbers inside a code span are already covered by the span itself.
+  const numbers = (text: string) =>
+    uniqueTokens(text.replace(FIDELITY_CODE, " ").match(FIDELITY_NUMBER) ?? []);
+
+  const draftRefs = refs(draft);
+  const draftUrls = urls(draft);
+  // A reference inside a stack sentence is meant to be deleted by the rewrite,
+  // so its absence is not drift.
+  const ignorable = new Set<string>();
+  for (const sentence of original.split(/(?<=[.!?])\s+/)) {
+    if (!/\bstack|\bbased on\b/i.test(sentence)) continue;
+    for (const ref of refs(sentence)) ignorable.add(ref);
+  }
+  // References and links are claims: a rewrite that drops or invents one is
+  // wrong. Identifiers and numbers are the price of a shorter body, so they are
+  // counted for the author to check rather than listed.
+  const missing: string[] = [];
+  let droppedDetails = 0;
+  for (const ref of refs(original)) {
+    if (!draftRefs.includes(ref) && !ignorable.has(ref)) missing.push(ref);
+  }
+  for (const url of urls(original)) if (!draftUrls.includes(url)) missing.push(url);
+  for (const code of codes(original)) if (!draft.includes(code)) droppedDetails += 1;
+  for (const number of numbers(original)) {
+    const pattern = new RegExp(`(?<![\\w.#/-])${number.replace(/\./g, "\\.")}(?![\\w])`);
+    if (!pattern.test(draft)) droppedDetails += 1;
+  }
+
+  const added = [
+    ...draftRefs.filter((ref) => !refs(original).includes(ref)),
+    ...draftUrls.filter((url) => !urls(original).includes(url)),
+  ];
+
+  return {
+    missing: missing.slice(0, FIDELITY_MAX_REPORTED),
+    added: added.slice(0, FIDELITY_MAX_REPORTED),
+    droppedDetails,
+  };
+}
+
 /** Normalized text identity, so a retry with different whitespace is the same draft. */
 function reconsiderKey(field: ProseField): string {
   return `${field.surface}\u0000${field.text.trim().replace(/\s+/g, " ")}`;
@@ -585,9 +713,21 @@ export function createSlopGate(options: SlopGateOptions = {}): SlopGate {
       const oldest = reconsidered.keys().next().value;
       if (oldest !== undefined) reconsidered.delete(oldest);
     }
+    const fidelity = draftFidelity(field.text, draft);
+    const drift = [
+      fidelity.missing.length > 0
+        ? `drops ${fidelity.missing.map((t) => `“${t}”`).join(", ")}`
+        : "",
+      fidelity.added.length > 0 ? `invents ${fidelity.added.map((t) => `“${t}”`).join(", ")}` : "",
+      fidelity.droppedDetails > 0
+        ? `leaves out ${fidelity.droppedDetails} identifier${fidelity.droppedDetails === 1 ? "" : "s"} or number${fidelity.droppedDetails === 1 ? "" : "s"}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
     verdict.hits.push({
       rule: "second-read",
-      detail: `${field.label}: ${words} words. The same content in ${draftWords} words is below. Send this exact text again to keep your version; it will go through.`,
+      detail: `${field.label}: ${words} words. A shorter draft in ${draftWords} words is below; it is not a faithful copy${drift ? ` (it ${drift})` : ""}. Send this exact text again to keep your version; it will go through.`,
       draft,
     });
   };
@@ -687,7 +827,7 @@ export function formatBlockMessage(verdict: GateVerdict): string {
   lines.push(
     "",
     secondRead
-      ? "Either post the shorter version, or send this exact text again if the extra words buy the reviewer something. The shorter draft may have dropped a fact: check it before you post it."
+      ? "Either post the shorter version, or send this exact text again if the extra words buy the reviewer something. The draft is a rewrite, not a copy: verify every fact, link, and number in it before you post it."
       : "Rewrite the text and call the tool again.",
   );
   return lines.join("\n");

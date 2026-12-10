@@ -88,5 +88,59 @@
     "surface": "pr-title",
     "expect": "pass",
     "text": "reaper: read the deadline at close time"
+  },
+  {
+    "why": "narrates stack membership instead of letting the stack panel show it",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "Stacked on #699 in stack #690, this replaces the listener-level `exo_frontend_tls_key_exchanges_total` with a branch-keyed metric.\n\nRecording happens at first successful discovery, so scanners cannot allocate series."
+  },
+  {
+    "why": "a Stack section that repeats what the stack panel shows",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "**Stack**\n\n- #688\n- #689\n\nAdds a branch-attributed TLS metric recorded at first successful discovery."
+  },
+  {
+    "why": "the accepted rewrite of #700: prose, why first, no stack narrative",
+    "surface": "pr-body",
+    "expect": "pass",
+    "text": "Edge TLS counters sit at the TCP layer and absorb public internet noise, making them too noisy to drive a TLS 1.2 phase-out or track post-quantum adoption per customer. This replaces the listener-level `exo_frontend_tls_key_exchanges_total` with `exo_pg_tls_connections_total`, keyed only by `database_branch_id`, `version`, and `group`. Dropping `user`, `role`, and `port` collapses direct and pooled traffic into one sparse series per branch, keeping finer per-connection details in the `\"TLS complete\"` log line.\n\nRecording happens at first successful discovery, the same trust boundary `BranchUser` uses, so scanners sending bogus branch names cannot allocate map entries or inflate cardinality.\n\n`exo_frontend_tls_successes_total` stays untouched to preserve the existing L4 funnel and killswitch visibility, and port 443 HTTP traffic is deferred.\n\nVerified locally and in CI with unit, lint, and live Postgres integration tests covering hybrid, classical, and TLS 1.2 handshakes."
+  },
+  {
+    "why": "says only what the change does, never why it is wanted",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "Moves `reaper.ts` to read the deadline at close time instead of borrow time. Updates `pool.ts` and `getConnection`. Adds a regression case to `pool.test.ts`."
+  },
+  {
+    "why": "no why: a label-only runner migration with a mapping table",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "Migrates GitHub Actions workflows from self-hosted `ubuntu-shr-*` runners to depot.dev hosted runners. Label-only change, no workflow logic modified. Affected files: `.github/workflows/ci.yaml`, `.github/workflows/build.yaml`."
+  },
+  {
+    "why": "an issue that is a fix with a problem attached",
+    "surface": "issue-body",
+    "expect": "block",
+    "text": "The fix is to cache the token in a map keyed by installation id. Change `auth.ts:44` to read from the cache, add a `Cache` struct, and update `client.ts:88` to invalidate on a 401. That should make the flaky test pass."
+  },
+  {
+    "why": "an issue that states the problem and leaves the fix alone",
+    "surface": "issue-body",
+    "expect": "pass",
+    "text": "The pool reaps connections that are still in use. A slow query that outlives `idleTimeout` gets its socket closed mid-flight, and the next borrow hands out a closed socket. It reproduces under load with a 2s query, and about 1% of connections fail with ECONNRESET."
+  },
+  {
+    "why": "recites the CI tally instead of saying whether it works",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "## Validation\n\n- `just test`: 246 in the tls build and 186 with 60 skipped in plaintext.\n- Both suites again with `-Dlog-format=logfmt`.\n- `zig build`, `-Doptimize=ReleaseFast`, `-Dmode=plaintext`, and `-Dlog-trace` builds are clean.\n- `just lint` and `zig fmt --check` are clean.\n- `just test-bench`: 377 passed, 2 skipped; `just lint-bench` clean.\n- `nix build .#handoff` builds and runs through the regenerated zon file."
+  },
+  {
+    "why": "says it works in one sentence",
+    "surface": "pr-body",
+    "expect": "pass",
+    "text": "`just test` passes on both builds, interop and pg pass, and `nix build .#handoff` builds. The new loss-fold test fails on the old ring, so it pins the fix."
   }
 ]

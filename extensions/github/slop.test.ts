@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   JEV_CHECKS,
   RECONSIDER_MIN_WORDS,
+  draftFidelity,
   templateShape,
   SLOP_PROBABILITY_THRESHOLD,
   checkFires,
@@ -186,6 +187,8 @@ test("the modeled checks fire independently", async () => {
     [{ "ci-prophecy": 0.97 }, "ci-prophecy"],
     [{ "self-narration": 0.9 }, "self-narration"],
     [{ "says-something": 0.05 }, "says-something"],
+    [{ why: 0.95 }, "why"],
+    [{ "ci-recap": 0.95 }, "ci-recap"],
   ];
   for (const [answers, expected] of cases) {
     const gate = createSlopGate({ classify: async () => answers });
@@ -226,6 +229,28 @@ test("the lexical checks leave a terse technical reply alone", () => {
   ];
   for (const sample of samples)
     assert.deepEqual(deterministicHits(field("comment", sample)), [], sample);
+});
+
+test("stack membership narration is blocked", () => {
+  const cases = [
+    "Stacked on #699 in stack #690, this replaces the listener-level metric.",
+    "This PR stacks on #40 for the flake fix.",
+    "Part of stack #690. Adds the metric.",
+    "Based on #688, reusing the plumbing from #689.",
+  ];
+  for (const sample of cases) {
+    assert.equal(deterministicHits(field("pr-body", sample))[0]?.rule, "stack-narration", sample);
+  }
+  // Real prose about a call stack is not a stack claim.
+  assert.deepEqual(
+    deterministicHits(field("pr-body", "The call stack on the reader thread overflows at 4 KiB.")),
+    [],
+  );
+});
+
+test("a Stack section is blocked on a body", () => {
+  const section = "**Stack**\n\n- #688\n- #689\n\nAdds the metric.";
+  assert.equal(deterministicHits(field("pr-body", section))[0]?.rule, "stack-section");
 });
 
 test("the changelog template shape is blocked", () => {
@@ -345,14 +370,47 @@ test("a long body gets a second read with the shorter draft attached", async () 
     gate.check(request({ body: { body: words(RECONSIDER_MIN_WORDS + 40) } })),
     (error: Error) => {
       assert.match(error.message, /held this write for a second read/);
-      assert.match(
-        error.message,
-        /second-read: pr body: 240 words\. The same content in 120 words/,
-      );
+      assert.match(error.message, /second-read: pr body: 240 words\. A shorter draft in 120 words/);
       assert.ok(error.message.includes(draft), "the shorter draft is in the message");
       assert.match(error.message, /send this exact text again if the extra words/);
       return true;
     },
+  );
+});
+
+test("the solution-first check only applies to issue bodies", async () => {
+  const gate = createSlopGate({ classify: async () => ({ "solution-first": 0.95 }) });
+  const issue = await gate.audit(
+    request({
+      endpoint: "/repos/o/r/issues",
+      body: { title: "t", body: "Cache the token in a map." },
+    }),
+  );
+  assert.equal(
+    issue.hits.some((hit) => hit.rule === "solution-first"),
+    true,
+  );
+  const pull = await gate.audit(
+    request({
+      endpoint: "/repos/o/r/pulls",
+      body: { title: "t", body: "Cache the token in a map." },
+    }),
+  );
+  assert.equal(
+    pull.hits.some((hit) => hit.rule === "solution-first"),
+    false,
+  );
+});
+
+test("the why check only applies to bodies", async () => {
+  const gate = createSlopGate({ classify: async () => ({ why: 0.95 }) });
+  // A comment has no diff to contrast with; the question does not apply.
+  const verdict = await gate.audit(
+    request({ endpoint: "/repos/o/r/issues/1/comments", body: { body: "Fixed in `a1b2c3d`." } }),
+  );
+  assert.equal(
+    verdict.hits.some((hit) => hit.rule === "why"),
+    false,
   );
 });
 
@@ -370,6 +428,49 @@ test("a long title does not use up the second read", async () => {
   );
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.startsWith("word word"), true);
+});
+
+test("a draft that rewrites a local reference into another repository is flagged", () => {
+  const original = "Fixes the same bug as #257: the reaper drops the deadline.";
+  const draft = "Fixes the same bug as rustls/rustls#257: the reaper drops the deadline.";
+  const fidelity = draftFidelity(original, draft);
+  assert.deepEqual(fidelity.missing, ["#257"]);
+  assert.deepEqual(fidelity.added, ["rustls/rustls#257"]);
+});
+
+test("a draft that drops a code span or a number is counted, not listed", () => {
+  const original = "`reaper.ts:88` reads the deadline after 3 attempts failed.";
+  const draft = "The reaper reads the deadline after several attempts failed.";
+  const fidelity = draftFidelity(original, draft);
+  // Identifiers and numbers are the price of a shorter body; they are counted
+  // so the author checks them, not treated as a broken promise.
+  assert.deepEqual(fidelity.missing, []);
+  assert.equal(fidelity.droppedDetails, 2);
+});
+
+test("dropping a stack reference is not reported as drift", () => {
+  const original = "Fixes the reaper. Stacked on #40 for the flake fix.";
+  const draft = "Fixes the reaper.";
+  assert.deepEqual(draftFidelity(original, draft), { missing: [], added: [], droppedDetails: 0 });
+});
+
+test("a faithful draft reports nothing", () => {
+  const original = "`reaper.ts:88` reads the deadline; see #257 and https://example.com/x.";
+  const draft = "`reaper.ts:88` reads the deadline (#257, https://example.com/x).";
+  assert.deepEqual(draftFidelity(original, draft), { missing: [], added: [], droppedDetails: 0 });
+});
+
+test("the second-read message reports the drift", async () => {
+  const gate = createSlopGate({ shrink: async () => words(100, "short") + " #257" });
+  await assert.rejects(
+    gate.check(request({ body: { body: `${words(RECONSIDER_MIN_WORDS + 10)} and 42 tests.` } })),
+    (error: Error) => {
+      assert.match(error.message, /not a faithful copy/);
+      assert.match(error.message, /invents “#257”/);
+      assert.match(error.message, /leaves out \d+ identifiers? or numbers?/);
+      return true;
+    },
+  );
 });
 
 test("the same text goes through on the second attempt", async () => {
