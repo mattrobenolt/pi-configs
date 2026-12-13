@@ -7,7 +7,7 @@
 { lib, stdenvNoCC, fetchurl }:
 
 let
-  version = "1.8.22";
+  version = "1.8.31";
 
   platforms = {
     "aarch64-darwin" = "darwin-arm64";
@@ -20,9 +20,9 @@ let
       or (throw "firectl: unsupported system ${stdenvNoCC.hostPlatform.system}");
 
   hashes = {
-    "darwin-arm64" = "sha256-kULBtIgtE1ObKGYBDzYlobbhQps15wUelLYOTB2FeBw=";
-    "linux-amd64" = "sha256-O09es9xJyrlbSDlRCOgAv/9WWAEgOvzR5uiqP41VsF8=";
-    "linux-arm64" = "sha256-7ky5YO3GxiQsbxE+uMUEDAemNG4MOWwO0eLn8McTsvM=";
+    "darwin-arm64" = "sha256-I9wct4Gcp7X26Drr944A0rrLRCQAIQWGOljmDxZ+yDs=";
+    "linux-amd64" = "sha256-lAXYbjsH+7CQwQIUL9RCEI4z0XUmaZwJqaI6l9pLCqA=";
+    "linux-arm64" = "sha256-wkvTBz6ysFE8PWtiZZoiWtPuD/VYTl34mHXOkRtv6ZI=";
   };
 in
 stdenvNoCC.mkDerivation {

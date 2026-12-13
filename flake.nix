@@ -41,7 +41,8 @@
                 zoxide
                 jq
                 gh
-                pnpm
+                # Keep the devShell on the major packageManager pins.
+                pnpm_12
                 inputs.mattware.packages.${system}.skills-ref
                 self'.packages.firectl
               ]
