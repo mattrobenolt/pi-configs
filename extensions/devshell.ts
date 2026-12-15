@@ -346,6 +346,13 @@ function wrapForCwd(command: string, cwd: string): string {
   return `cd ${shellQuote(cwd)} && ${command}`;
 }
 
+const NIX_DEVELOP_RE =
+  /(?:^|[;&|(\n]\s*)(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:\S*\/)?nix\s+develop(?:\s|$|[;&|])/;
+
+export function invokesNixDevelop(command: string): boolean {
+  return NIX_DEVELOP_RE.test(command);
+}
+
 function stripLeadingDirenvLogs(text: string): string {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
 
@@ -531,6 +538,11 @@ export default function (pi: ExtensionAPI) {
     description: `Execute a bash command in the current working directory. stdout and stderr are merged into one stream. The harness manages output size for you: it keeps the last 2000 lines or 50KB (whichever hits first) and writes the full output to a temp file when truncation occurs, returning the path in a footer. Do not pipe through head, tail, sed -n, or similar to self-limit — truncation keeps the tail, so | head discards exactly the part that would have been preserved (errors, exit info, the final result) and keeps the part that would have been dropped. | tail is redundant. Run commands unfiltered; if the result is truncated, read or grep the temp file path in the footer for the dropped head. Optionally provide a timeout in seconds.`,
     promptGuidelines: stockBash.promptGuidelines,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
+      if (invokesNixDevelop(params.command)) {
+        throw new Error(
+          "The bash tool already runs inside the active direnv devshell. Run the inner command directly, or use `direnv exec <dir> <command>` for another directory's devshell.",
+        );
+      }
       const cwd = process.cwd();
       // direnv export is shared work: race it so a cancelled bash call returns now,
       // without aborting a load that the status bar and later calls still need.

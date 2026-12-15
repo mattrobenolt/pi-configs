@@ -21,7 +21,7 @@ Core doctrine: **Nix decides, every other surface syncs.** The devShell flake is
 
 ## Environment: Nix provides every tool
 
-- Run commands directly. The session shell already has the project devShell active through direnv. Never wrap commands in `nix develop`.
+- Run commands directly. The session shell already has the project devShell active through direnv.
 - To run a command in another directory's devShell, use `direnv exec <dir> <command>`.
 - If a tool is missing from the devShell (pinact, cargo-edit, govulncheck), add it to the devShell packages in flake.nix. For a one-shot, use `nix run nixpkgs#<tool>`.
 - Never install tools with `go install`, `cargo install`, `npm i -g`, or Homebrew.

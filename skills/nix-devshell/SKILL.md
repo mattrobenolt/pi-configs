@@ -18,7 +18,7 @@ echo $IN_NIX_SHELL
 
 ## Using the DevShell
 
-The session shell normally already has the project devShell active through direnv. Run project commands directly. Never wrap commands in `nix develop`.
+The session shell normally already has the project devShell active through direnv. Run project commands directly.
 
 To run a command in another directory's devShell without changing the session environment:
 

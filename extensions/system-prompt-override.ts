@@ -181,6 +181,19 @@ function modelLine(model: PromptModel | undefined): string | undefined {
   return `Model: ${name && name !== model.id ? `${name} (${ref})` : ref}`;
 }
 
+function devshellLine(cwd: string): string {
+  const direnvFile = process.env.DIRENV_FILE;
+  const nixShell = process.env.IN_NIX_SHELL;
+  if (nixShell) {
+    const detail = direnvFile ? `active via direnv (${direnvFile})` : `active (${nixShell})`;
+    return `Devshell: ${detail}. The bash tool runs inside it with its tools on PATH. For another directory's devshell, use \`direnv exec <dir> <command>\`.`;
+  }
+  if (direnvFile) {
+    return `Direnv: active (${direnvFile}), no Nix devshell.`;
+  }
+  return `Devshell: none active at ${cwd.replace(/\\/g, "/")}. For a flake project, add \`.envrc\` with \`use flake\` and run \`direnv allow\`.`;
+}
+
 function environmentSection(cwd: string, model?: PromptModel): string {
   const lines = [HOST_LINE];
   if (process.env.SHELL) {
@@ -191,6 +204,7 @@ function environmentSection(cwd: string, model?: PromptModel): string {
   lines.push(dateLine());
   lines.push("Run `date` for the current time.");
   lines.push(`Working directory: ${cwd.replace(/\\/g, "/")}`);
+  lines.push(devshellLine(cwd));
   return `## Environment\n\n${lines.map((l) => `- ${l}`).join("\n")}`;
 }
 
