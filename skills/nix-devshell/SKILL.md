@@ -14,7 +14,7 @@ echo $IN_NIX_SHELL
 ```
 
 - If set (`pure` or `impure`): already in the shell, proceed normally.
-- If empty: load the project shell with direnv (`direnv allow` once, then `direnv exec . <command>`).
+- If empty: load the project shell with direnv (`direnv exec . <command>`).
 
 ## Using the DevShell
 

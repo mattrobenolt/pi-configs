@@ -191,7 +191,7 @@ function devshellLine(cwd: string): string {
   if (direnvFile) {
     return `Direnv: active (${direnvFile}), no Nix devshell.`;
   }
-  return `Devshell: none active at ${cwd.replace(/\\/g, "/")}. For a flake project, add \`.envrc\` with \`use flake\` and run \`direnv allow\`.`;
+  return `Devshell: none active at ${cwd.replace(/\\/g, "/")}. For a flake project, add \`.envrc\` with \`use flake\`.`;
 }
 
 function environmentSection(cwd: string, model?: PromptModel): string {
