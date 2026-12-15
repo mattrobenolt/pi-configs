@@ -95,7 +95,7 @@ Uses a Nix flake devshell and pnpm workspaces. Do not use npm in this repo; `pnp
 From the repo root:
 
 ```sh
-direnv allow   # or: nix develop
+direnv allow
 pnpm install
 ```
 

@@ -21,7 +21,8 @@ Core doctrine: **Nix decides, every other surface syncs.** The devShell flake is
 
 ## Environment: Nix provides every tool
 
-- Run all commands inside `nix develop -c <command>`.
+- Run commands directly. The session shell already has the project devShell active through direnv. Never wrap commands in `nix develop`.
+- To run a command in another directory's devShell, use `direnv exec <dir> <command>`.
 - If a tool is missing from the devShell (pinact, cargo-edit, govulncheck), add it to the devShell packages in flake.nix. For a one-shot, use `nix run nixpkgs#<tool>`.
 - Never install tools with `go install`, `cargo install`, `npm i -g`, or Homebrew.
 - If the project has no flake, flag it in the report. Do not create one uninvited.
@@ -33,7 +34,7 @@ Core doctrine: **Nix decides, every other surface syncs.** The devShell flake is
 3. Update dependencies, one ecosystem at a time.
 4. Sync every version pin to the devShell toolchains.
 5. Pin and refresh GitHub Actions with pinact.
-6. Run the verify gate inside `nix develop`.
+6. Run the verify gate.
 7. Commit by concern, then write the report.
 
 The flake update moves the devShell toolchains. Dependencies must compile against the final toolchain, not the old one. The gate runs once, at the end, against the final state.
@@ -62,7 +63,7 @@ Also grep for version pins: `.nvmrc`, `.python-version`, `rust-toolchain.toml`, 
 
 - Update all inputs: `nix flake update`. Update one input: `nix flake update nixpkgs`.
 - Before you commit, read `git diff flake.lock`. Note which toolchain versions moved.
-- Compare tool versions before and after: `nix develop -c sh -c 'zig version; go version; rustc --version; node --version'` (run only those present).
+- Compare tool versions before and after by running the version command for each toolchain the project uses (`zig version`, `go version`, `rustc --version`, `node --version`).
 - The lock moves within each input's pinned ref. `nixpkgs-unstable` stays unstable. A move to a release branch is a flake.nix edit and a decision. Report it, do not do it silently.
 - If the project wires checks, also run `nix flake check`.
 
@@ -169,7 +170,7 @@ Dockerfile base-image bumps count only when a build gate can verify them.
 ## Verify gate
 
 1. Read the project's own instructions first: `AGENTS.md`, `CONTRIBUTING.md`, `justfile`, `Makefile`. Use its check command when one exists.
-2. Run it inside `nix develop -c ...`.
+2. Run it directly.
 3. Fallbacks: Go `go build ./... && go test ./...`. Zig `zig build && zig build test`. Rust `cargo test`. Python `uv sync && uv run pytest`. JS `pnpm test` / `npm test` / `bun test`. OpenTofu `tofu init -upgrade && tofu validate`. Nix `nix flake check`.
 4. On failure: fix the fallout, or revert that bump and file it under Held back.
 

@@ -14,23 +14,17 @@ echo $IN_NIX_SHELL
 ```
 
 - If set (`pure` or `impure`): already in the shell, proceed normally.
-- If empty: need to enter the shell first.
+- If empty: load the project shell with direnv (`direnv allow` once, then `direnv exec . <command>`).
 
-## Entering the DevShell
+## Using the DevShell
 
-If not already in the shell and working in a project with `flake.nix`:
+The session shell normally already has the project devShell active through direnv. Run project commands directly. Never wrap commands in `nix develop`.
 
-```bash
-nix develop -c $SHELL
-```
-
-Or to run a single command within the shell without entering it:
+To run a command in another directory's devShell without changing the session environment:
 
 ```bash
-nix develop -c <command>
+direnv exec <dir> <command>
 ```
-
-Prefer `nix develop -c <command>` for one-off commands. Enter the shell interactively when multiple commands are needed.
 
 ## Missing Tools
 
@@ -38,7 +32,7 @@ When a command is not found or a tool is missing, **do not** install it via `bre
 
 1. Check if a `flake.nix` exists in the project.
 2. If yes, add the tool to the devShell's `packages` list.
-3. Run `nix develop` to get the updated shell.
+3. Reload direnv to get the updated shell.
 
 Example — adding `jq` to a devShell:
 
@@ -49,7 +43,7 @@ packages = with pkgs; [
 ];
 ```
 
-Then re-enter the shell or run `nix develop -c <command>`.
+Then reload direnv and run the command directly.
 
 ## Modifying the DevShell
 
@@ -135,5 +129,5 @@ Do **not** use `pkgs.nixfmt` directly as the formatter — it doesn't accept the
 - The devShell is the **sole** source of development dependencies. Never work around it.
 - If a tool would be helpful, add it to the devShell — that's the whole point.
 - Never use `pip install`, `npm install -g`, `brew install`, etc. for project tooling.
-- When adding packages, run `nix develop` again to pick up changes.
+- When adding packages, reload direnv to pick up changes.
 - If `flake.lock` changes, commit it alongside the `flake.nix` changes.

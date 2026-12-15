@@ -10,12 +10,12 @@ The runner lives in `~/code/planetscale/security-audit`. Read its `README.md` be
 ## Steps
 
 1. Confirm the target. The runner audits a commit snapshot. Get the repository path and a ref from the user, or use `HEAD`.
-2. Run the environment check: `cd ~/code/planetscale/security-audit && nix develop -c pnpm exec tsx src/cli.ts doctor`. If it fails, report the failing check. Do not audit.
+2. Run the environment check: `direnv exec ~/code/planetscale/security-audit pnpm exec tsx src/cli.ts doctor`. If it fails, report the failing check. Do not audit.
 3. Choose the scope. Pass `--scope` for the trust-boundary code the user cares about. A large repository with no scope spends the budget on reconnaissance.
 4. Start the run in a terminal pane, because runs take tens of minutes to hours:
-   `nix develop -c pnpm exec tsx src/cli.ts run <repo> --ref <ref> --profile quick --scope <path> --budget 32 --usd 40`
+   `direnv exec ~/code/planetscale/security-audit pnpm exec tsx src/cli.ts run <repo> --ref <ref> --profile quick --scope <path> --budget 32 --usd 40`
 5. If the process stops, resume it. Never start a second run in the same output directory:
-   `nix develop -c pnpm exec tsx src/cli.ts resume <out>`
+   `direnv exec ~/code/planetscale/security-audit pnpm exec tsx src/cli.ts resume <out>`
 6. Report from `REPORT.md` and `run-metadata.json`. State the terminal status and its reason first.
 
 ## Rules

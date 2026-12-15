@@ -11,7 +11,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 browser=${PLAYWRIGHT_MCP_BROWSER:-}
 
 if [[ -z $browser ]]; then
-  browser=$(nix develop "$root" --command bash -c 'command -v chromium') || {
+  browser=$(direnv exec "$root" bash -c 'command -v chromium') || {
     echo "playwright-mcp: chromium is not in the devShell at $root" >&2
     exit 1
   }
