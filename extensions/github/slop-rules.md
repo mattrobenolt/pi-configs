@@ -73,10 +73,15 @@ joemiller #25, and mble #24, each of which states no reason.
 
 `slop` applies to titles as well; the rest need prose. `ci-prophecy` exists
 because models love to say what CI is going to do instead of running it;
-`ci-recap` is the other half, the body that reports the tally afterwards
-("246 in the tls build and 186 with 60 skipped", eight command lines). Matt
-calls that restating CI his biggest complaint. It costs 20 of 106 human bodies,
-all of which recite the tally; he accepted that knowingly.
+`ci-recap` is the other half, the body that repeats the run afterwards.
+
+The first wording asked about per-suite pass and skip counts, and it missed
+pgbouncerctl#463: "**Verified.** On the rebased head: `just test` 778, `just
+lint`, `just fmt`, `just shellcheck`" scored 0.30. Four commands and one count
+read as "says the tests pass". The question now covers the command list itself,
+and #463 scores 0.90 offline and 0.92 in the live tool. It costs 24 of 106 human
+bodies, up from 20; every one of them lists commands. A one-line outcome still
+scores 0.05, and the accepted #700 rewrite 0.04.
 `says-something` is inverted on purpose: the question is positive, and a low
 probability means the text adds nothing.
 

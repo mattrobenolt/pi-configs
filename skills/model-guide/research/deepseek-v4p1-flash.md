@@ -1,8 +1,8 @@
 # DeepSeek V4.1 Flash — Evidence Brief
 
-**pi ID:** `fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1017`
-**Status in pi:** intra-family escalation seat (0731 → v4p1 → K3) + fast/long-output vision; default stays 0731 (settled 2026-09-12)
-**Brief posture:** launch-day add + full local eval. Vendor numbers flagged where unverified.
+**pi ID:** `fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1214` (default since 2026-12-14; predecessor `-1017` stays registered as rollback)
+**Status in pi:** default day-to-day model at `max` (settled 2026-09-16, moved to the 1214 checkpoint 2026-12-14)
+**Brief posture:** launch-day add + full local eval on the 0910/1017 checkpoints; 1214 section is launch-day inference + vendor claims, local eval pending.
 
 ---
 
@@ -68,3 +68,13 @@ Method notes: probe scorer regexes miscalibrated (curly apostrophes, phrasing va
 - **Sept 14 Pro cutoff on the Fireworks route** — check `deepseek-v4-pro-0813` serving after the date (moot for routing since v4p1 took the rung; matters only for re-check availability).
 - Bigger-n abstention probe before any verifier-adjacent use; Latch/METR-style teardown doesn't exist yet.
 - First-party continuous effort 1–100 vs Fireworks' 5-level enum — first-party-only feature for now.
+
+## 7. 1214 checkpoint (2026-12-14, launch day)
+
+- **What it is:** DeepSeek-V4.1-Flash-1214, a dated checkpoint building on V4.1-Flash and 1017 ([HF](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214), MIT, open weights). API unchanged; live first-party and on Fireworks same day. Fireworks metadata: 755B params, MoE, 1.04M ctx, vision, function calling. **Fireworks price is half of 1017's: $0.15 / $0.003 cached / $0.60 per 1M** (model page, 2026-12-14). The pi entry clones 1017's specs (`anthropic-messages`, 1M ctx, 384K max, vision, thinking `low`→`max`, no `off`/`minimal`) with the 1214 cost block.
+- **Headline change:** parallel tool calls. DeepSeek claims comparable total output length to 1017 while cutting tool-call round trips and wall time (DeepSWE v1.1 and TB 4.1 performance–wall-clock Pareto). No ablation published; how much of the jump is the tools vs the weights is unknown. Computer-use is the other emphasis (OSWorld 2.1 83.3).
+- **Vendor table (DeepSeek model card, Claude Code harness, effort not stated):** Terminal-Bench 4.1 61.1 (1017: 39.2), TB-Science 0.1 46.5 (11.3), SWE-sweep 13.1 (4.9), OSWorld V2.1 83.3 (74.9, offline 82-task subset), THU-ResearchMath 65.7 (42.7, private Tsinghua set). Rivals in the same table: TB4.1 Kimi K3.1 Pro 68.2, Opus 5.5 66.4, GPT-6.2 Sol 61.5; TB-Science Sol 67.1, Opus 63.3; SWE-sweep 1214 tops it (13.1 vs 11.6 Sol); OSWorld trails Opus 87.2. Treat all as vendor-run; run settings for rivals are not equalized.
+- **Independent day-1 coverage is thin:** LiveBench 2.0 72.6% only (Reasoning 91.1, Coding 81.1, Data Analysis 79.4, Research 82.4, Browser 70.8, Long Agentic 45.8, Design 77.4). Artificial Analysis had not measured 1214 as of launch day (Fireworks page still lists 1017 at 32); LMArena, Epoch, Vals, SWE-rebench pending. Community estimates put it ~42-47 on the AA index — speculation, do not quote as a reading. One aggregator (modelgrep) shows 32.0, which is the 1017 inherited row, not a 1214 measurement.
+- **Hands-on (Kingy, 2026-12-14, OpenRouter/Relace FP4, six JS problems, no tools):** 0/12 at an 8,192 completion cap — reasoning consumed the entire budget (same failure Neon had) — then 6/6 at 32,768 for $0.033 total vs Astra 6/6 at $0.306, Opus 5/6 at $0.464, Neon 6/6 at $1.63. Confirms the family reasoning-hunger ban on capped calls. Parallel-tool catalog test: 1214 and 1017 tied 24/24 first batch, 4/4 follow-ups; 1214 metered ~2.1x 1017 on the same capped/`low` turns ($0.0043 vs $0.0020), so verbosity has not visibly regressed.
+- **Fireworks serving verified 2026-12-14:** `/v1/chat/completions` and `/v1/messages` both 200 on our key, and `pi -p` resolves `fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1214`. `pi --list-models` shows it at 1M/384K/vision/tools.
+- **Open items:** AA index read; neutral Terminal-Bench 4.1 / DeepSWE v1.1; local model-duel run against 1017 (same-model checkpoint, so expect parity on the routine/hard packs if the drop-in holds); whether parallel tool calls actually change wall time on our agent loop. Fireworks pricing confirmed: $0.15/$0.60, $0.003 cached — half of 1017.

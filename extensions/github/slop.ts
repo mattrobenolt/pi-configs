@@ -193,15 +193,15 @@ export const JEV_CHECKS: readonly JevCheck[] = [
     question: {
       type: "bool",
       instructions:
-        "Does this text restate test, build, or CI results — naming commands and quoting per-suite pass and skip counts — instead of saying in a sentence whether it works?",
+        "Does this text list the commands it ran — `just test`, `just lint`, `cargo test` — or quote per-suite pass counts, instead of saying in a sentence whether it works?",
       criteria: {
-        true: "It recites the commands and their counts.",
-        false: "It says the tests pass or names the failure, without the tally.",
+        true: "It enumerates commands or counts.",
+        false: "It says the tests pass or names the failure, without the command list.",
       },
     },
     threshold: 0.85,
-    fix: "Say whether it works in one sentence, or name the failure. CI already reports the tally; the body does not need to repeat it",
-    note: "Reciting bodies 0.97 (pr43, pr41); a one-line outcome 0.05; 20/106 human bodies fire, which is the pattern Matt called his biggest complaint",
+    fix: "Say whether it works in one sentence, or name the failure. Do not list the commands or the counts; CI shows the run",
+    note: "pr43 0.97, pr41 0.95, #700 original 0.96, pgbouncerctl#463 0.90; a one-line outcome 0.05; 24/106 human bodies fire — the pattern Matt calls his biggest complaint. A count-only wording missed #463 (0.30) because it listed commands without tallies",
   },
   {
     id: "praise",

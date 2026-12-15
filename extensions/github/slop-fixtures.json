@@ -142,5 +142,11 @@
     "surface": "pr-body",
     "expect": "pass",
     "text": "`just test` passes on both builds, interop and pg pass, and `nix build .#handoff` builds. The new loss-fold test fails on the old ring, so it pins the fix."
+  },
+  {
+    "why": "lists the verification commands without counts; the tally wording missed this shape",
+    "surface": "pr-body",
+    "expect": "block",
+    "text": "Both pin sites move together: the flake's `handoff` input and the Dockerfile's `HANDOFF_VERSION`.\n\n**What changes for the shipped proxy**\n\n- Key exchange offers X25519MLKEM768 and P-256 is refused with a `handshake_failure` alert, so a P-256-only client fails instead of negotiating.\n- An ECDSA P-256 certificate leaf is refused at load, so a pod still mounting a P-256 secret will not start.\n\n**Verified.** On the rebased head: `just test` 778, `just lint`, `just fmt`, `just shellcheck`."
   }
 ]
