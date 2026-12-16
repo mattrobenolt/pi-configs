@@ -9,7 +9,7 @@ import {
   timerRecords,
   type FiredTimer,
   type TimerRecord,
-} from "./timers.ts";
+} from "./index.ts";
 
 const HOUR = 3_600_000;
 
