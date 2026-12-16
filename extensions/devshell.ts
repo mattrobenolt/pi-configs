@@ -346,11 +346,439 @@ function wrapForCwd(command: string, cwd: string): string {
   return `cd ${shellQuote(cwd)} && ${command}`;
 }
 
-const NIX_DEVELOP_RE =
-  /(?:^|[;&|(\n]\s*)(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:\S*\/)?nix\s+develop(?:\s|$|[;&|])/;
+const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_RESERVED = new Set([
+  "if",
+  "then",
+  "elif",
+  "else",
+  "fi",
+  "do",
+  "done",
+  "while",
+  "until",
+  "for",
+  "in",
+  "case",
+  "esac",
+  "select",
+  "function",
+  "!",
+  "time",
+  "{",
+  "}",
+]);
+const SHELL_BINARIES = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+const NIX_VALUE_OPTS = new Set([
+  "--extra-experimental-features",
+  "--experimental-features",
+  "--log-format",
+  "--max-jobs",
+  "-j",
+  "--cores",
+  "--store",
+  "--eval-store",
+  "--system",
+  "--flake-registry",
+]);
+const NIX_VALUE_OPTS_TWO = "--option";
+
+function commandName(token: string): string {
+  const slash = token.lastIndexOf("/");
+  return slash === -1 ? token : token.slice(slash + 1);
+}
+
+function findMatchingParen(input: string, start: number): number {
+  let depth = 1;
+  let i = start;
+  while (i < input.length) {
+    const ch = input.charAt(i);
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "'") {
+      i += 1;
+      while (i < input.length && input.charAt(i) !== "'") i += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      i += 1;
+      while (i < input.length && input.charAt(i) !== '"') {
+        i += input.charAt(i) === "\\" ? 2 : 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "(") depth += 1;
+    if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function findBacktick(input: string, start: number): number {
+  let i = start;
+  while (i < input.length) {
+    if (input.charAt(i) === "\\") {
+      i += 2;
+      continue;
+    }
+    if (input.charAt(i) === "`") return i;
+    i += 1;
+  }
+  return i;
+}
+
+function isNixDevelop(tokens: string[], nixIndex: number): boolean {
+  let i = nixIndex + 1;
+  while (i < tokens.length) {
+    const token = tokens[i] ?? "";
+    if (token === NIX_VALUE_OPTS_TWO) {
+      i += 3;
+      continue;
+    }
+    if (NIX_VALUE_OPTS.has(token)) {
+      i += 2;
+      continue;
+    }
+    if (token.startsWith("-")) {
+      i += 1;
+      continue;
+    }
+    return token === "develop";
+  }
+  return false;
+}
+
+function skipWrapperOptions(tokens: string[], start: number, valueOpts: Set<string>): number {
+  let i = start;
+  while (i < tokens.length) {
+    const token = tokens[i] ?? "";
+    if (!token.startsWith("-") || token === "--") break;
+    i += valueOpts.has(token) ? 2 : 1;
+  }
+  return i;
+}
+
+function commandInvokesNixDevelop(tokens: string[], depth: number): boolean {
+  if (depth > 8) return false;
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i] ?? "";
+    if (ENV_ASSIGN_RE.test(token) || SHELL_RESERVED.has(token)) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+
+  while (i < tokens.length) {
+    const cmd = commandName(tokens[i] ?? "");
+    if (cmd === "nix") return isNixDevelop(tokens, i);
+    if (SHELL_BINARIES.has(cmd)) {
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        const token = tokens[j] ?? "";
+        if (token === "--") break;
+        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(token) || token === "--command") {
+          const script = tokens[j + 1];
+          return script ? scanShell(script, depth + 1) : false;
+        }
+        if (!token.startsWith("-")) break;
+      }
+      return false;
+    }
+    if (cmd === "direnv") {
+      let j = i + 1;
+      while (j < tokens.length && (tokens[j] ?? "").startsWith("-")) j += 1;
+      if (tokens[j] !== "exec") return false;
+      j += 1;
+      while (j < tokens.length && (tokens[j] ?? "").startsWith("-")) j += 1;
+      j += 1;
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    if (cmd === "env") {
+      let j = i + 1;
+      while (j < tokens.length) {
+        const token = tokens[j] ?? "";
+        if (["-u", "-C", "-S", "--unset", "--chdir", "--split-string"].includes(token)) {
+          j += 2;
+          continue;
+        }
+        if (token.startsWith("-") || ENV_ASSIGN_RE.test(token)) {
+          j += 1;
+          continue;
+        }
+        break;
+      }
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    if (cmd === "timeout") {
+      let j = skipWrapperOptions(tokens, i + 1, new Set(["-s", "-k", "--signal", "--kill-after"]));
+      j += 1;
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    if (cmd === "xargs") {
+      const j = skipWrapperOptions(
+        tokens,
+        i + 1,
+        new Set([
+          "-I",
+          "-L",
+          "-n",
+          "-P",
+          "-s",
+          "-d",
+          "-E",
+          "-a",
+          "--max-args",
+          "--max-procs",
+          "--delimiter",
+        ]),
+      );
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    if (cmd === "command") {
+      const next = tokens[i + 1] ?? "";
+      if (next === "-v" || next === "-V") return false;
+    }
+    if (cmd === "watch") {
+      const j = skipWrapperOptions(tokens, i + 1, new Set(["-n", "--interval"]));
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    if (
+      [
+        "sudo",
+        "doas",
+        "nohup",
+        "command",
+        "builtin",
+        "exec",
+        "nice",
+        "ionice",
+        "stdbuf",
+        "unbuffer",
+        "chronic",
+        "caffeinate",
+        "noglob",
+      ].includes(cmd)
+    ) {
+      const valueOpts = new Set([
+        "-u",
+        "-g",
+        "-h",
+        "-p",
+        "-C",
+        "-D",
+        "-n",
+        "-o",
+        "-e",
+        "--user",
+        "--group",
+        "--chdir",
+      ]);
+      const j = skipWrapperOptions(tokens, i + 1, valueOpts);
+      return j < tokens.length ? commandInvokesNixDevelop(tokens.slice(j), depth + 1) : false;
+    }
+    return false;
+  }
+  return false;
+}
+
+type Heredoc = { delimiter: string; stripTabs: boolean };
+
+function scanShell(input: string, depth = 0): boolean {
+  if (depth > 8) return false;
+  let words: string[] = [];
+  let word = "";
+  let hasWord = false;
+  const heredocs: Heredoc[] = [];
+  let i = 0;
+
+  const pushWord = (): void => {
+    if (!hasWord) return;
+    words.push(word);
+    word = "";
+    hasWord = false;
+  };
+  const pushChar = (ch: string): void => {
+    word += ch;
+    hasWord = true;
+  };
+  const finalize = (): boolean => {
+    pushWord();
+    if (words.length === 0) return false;
+    const hit = commandInvokesNixDevelop(words, depth);
+    words = [];
+    return hit;
+  };
+
+  while (i < input.length) {
+    const ch = input.charAt(i);
+
+    if (ch === "#" && !hasWord && (i === 0 || /[\s;&|(]/.test(input.charAt(i - 1)))) {
+      while (i < input.length && input.charAt(i) !== "\n") i += 1;
+      continue;
+    }
+
+    if (ch === "\n" && heredocs.length > 0) {
+      if (finalize()) return true;
+      i += 1;
+      for (const heredoc of heredocs.splice(0)) {
+        while (i < input.length) {
+          const lineEnd = input.indexOf("\n", i);
+          const line = lineEnd === -1 ? input.slice(i) : input.slice(i, lineEnd);
+          i = lineEnd === -1 ? input.length : lineEnd + 1;
+          const candidate = heredoc.stripTabs ? line.replace(/^\t+/, "") : line;
+          if (candidate === heredoc.delimiter) break;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "\n" || ch === ";" || ch === "|" || ch === "(" || ch === ")") {
+      if (finalize()) return true;
+      i += 1;
+      continue;
+    }
+    if (
+      ch === "&" &&
+      (input.charAt(i - 1) === ">" || input.charAt(i - 1) === "<" || /\d/.test(input.charAt(i + 1)))
+    ) {
+      pushChar(ch);
+      i += 1;
+      continue;
+    }
+    if (ch === "&") {
+      if (finalize()) return true;
+      i += 1;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      pushWord();
+      i += 1;
+      continue;
+    }
+    if (ch === "\\") {
+      if (input.charAt(i + 1) === "\n") {
+        i += 2;
+        continue;
+      }
+      if (i + 1 < input.length) {
+        pushChar(input.charAt(i + 1));
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      hasWord = true;
+      i += 1;
+      while (i < input.length && input.charAt(i) !== "'") {
+        pushChar(input.charAt(i));
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      hasWord = true;
+      i += 1;
+      while (i < input.length && input.charAt(i) !== '"') {
+        const inner = input.charAt(i);
+        if (inner === "\\" && i + 1 < input.length && '$`"\\\n'.includes(input.charAt(i + 1))) {
+          if (input.charAt(i + 1) !== "\n") pushChar(input.charAt(i + 1));
+          i += 2;
+          continue;
+        }
+        if (inner === "$" && input.charAt(i + 1) === "(") {
+          const end = findMatchingParen(input, i + 2);
+          if (scanShell(input.slice(i + 2, end), depth + 1)) return true;
+          pushChar("x");
+          i = end + 1;
+          continue;
+        }
+        if (inner === "`") {
+          const end = findBacktick(input, i + 1);
+          if (scanShell(input.slice(i + 1, end), depth + 1)) return true;
+          pushChar("x");
+          i = end + 1;
+          continue;
+        }
+        pushChar(inner);
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "$" && input.charAt(i + 1) === "(") {
+      const end = findMatchingParen(input, i + 2);
+      if (scanShell(input.slice(i + 2, end), depth + 1)) return true;
+      pushChar("x");
+      i = end + 1;
+      continue;
+    }
+    if ((ch === "<" || ch === ">") && input.charAt(i + 1) === "(") {
+      const end = findMatchingParen(input, i + 2);
+      if (scanShell(input.slice(i + 2, end), depth + 1)) return true;
+      pushChar("x");
+      i = end + 1;
+      continue;
+    }
+    if (ch === "`") {
+      const end = findBacktick(input, i + 1);
+      if (scanShell(input.slice(i + 1, end), depth + 1)) return true;
+      pushChar("x");
+      i = end + 1;
+      continue;
+    }
+    if (
+      ch === "<" &&
+      input.charAt(i + 1) === "<" &&
+      input.charAt(i - 1) !== "<" &&
+      input.charAt(i + 2) !== "<"
+    ) {
+      let j = i + 2;
+      while (j < input.length && /[ \t]/.test(input.charAt(j))) j += 1;
+      let stripTabs = false;
+      if (input.charAt(j) === "-") {
+        stripTabs = true;
+        j += 1;
+      }
+      while (j < input.length && /[ \t]/.test(input.charAt(j))) j += 1;
+      let delimiter = "";
+      const quote = input.charAt(j);
+      if (quote === "'" || quote === '"') {
+        j += 1;
+        while (j < input.length && input.charAt(j) !== quote) {
+          delimiter += input.charAt(j);
+          j += 1;
+        }
+        j += 1;
+      } else {
+        while (j < input.length && !/[\s;&|<>()]/.test(input.charAt(j))) {
+          delimiter += input.charAt(j);
+          j += 1;
+        }
+      }
+      if (delimiter) heredocs.push({ delimiter, stripTabs });
+      i = j;
+      continue;
+    }
+    pushChar(ch);
+    i += 1;
+  }
+
+  return finalize();
+}
 
 export function invokesNixDevelop(command: string): boolean {
-  return NIX_DEVELOP_RE.test(command);
+  return scanShell(command);
 }
 
 function stripLeadingDirenvLogs(text: string): string {
