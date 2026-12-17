@@ -1,300 +1,7 @@
 {
   "providers": {
-    "fireworks": {
-      "models": [
-        {
-          "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
-          "name": "DeepSeek V4.1 Flash (1017)",
-          "provider": "fireworks",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.006,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 384000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "allowEmptySignature": true,
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        },
-        {
-          "id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
-          "name": "DeepSeek V4.1 Flash (1214)",
-          "provider": "fireworks",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.003,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 384000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "allowEmptySignature": true,
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        },
-        {
-          "id": "accounts/fireworks/models/deepseek-v4p1-flash-ultrafast",
-          "name": "DeepSeek V4.1 Flash (Ultrafast)",
-          "provider": "fireworks",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.006,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 384000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "allowEmptySignature": true,
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        },
-        {
-          "id": "accounts/fireworks/models/kimi-k3p1-pro",
-          "name": "Kimi K3.1 Pro",
-          "api": "openai-completions",
-          "provider": "fireworks",
-          "baseUrl": "https://api.fireworks.ai/inference/v1",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 2,
-            "output": 10,
-            "cacheRead": 0.2,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1048576,
-          "maxTokens": 131072,
-          "compat": {
-            "supportsStrictMode": true,
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "sendSessionAffinityHeaders": true,
-            "supportsLongCacheRetention": false,
-            "requiresReasoningContentOnAssistantMessages": true,
-            "thinkingFormat": "openai",
-            "supportsMidConvoSystemMessages": true,
-            "supportsMidConvoToolAdditions": true
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        },
-        {
-          "id": "accounts/fireworks/models/qwen4-max",
-          "name": "Qwen4 Max",
-          "api": "anthropic-messages",
-          "provider": "fireworks",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 1.5,
-            "output": 4.5,
-            "cacheRead": 0.075,
-            "cacheWrite": 0
-          },
-          "contextWindow": 262144,
-          "maxTokens": 131072,
-          "compat": {
-            "allowEmptySignature": true,
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": "none",
-            "minimal": "minimal",
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        }
-      ]
-    },
     "anthropic": {
       "models": [
-        {
-          "id": "claude-mythos-5-1",
-          "name": "Claude Mythos 5.1",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 10,
-            "output": 50,
-            "cacheRead": 0.25,
-            "cacheWrite": 12.5
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "compat": {
-            "supportsMidConvoEffort": true,
-            "supportsMidConvoSystemMessages": true,
-            "supportsMidConvoToolChanges": true,
-            "forceAdaptiveThinking": true,
-            "supportsStrictTools": true
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "promptCache": {
-            "short": 300,
-            "long": 3600
-          },
-          "inputLimits": {
-            "maxRequestBytes": 33554432,
-            "images": {
-              "maxPerRequest": 600,
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          },
-          "type": "chat"
-        },
         {
           "id": "claude-mythos-5-2",
           "name": "Claude Mythos 5.2",
@@ -346,6 +53,58 @@
         }
       ]
     },
+    "fireworks": {
+      "models": [
+        {
+          "id": "accounts/fireworks/models/minimax-m4",
+          "name": "MiniMax M4",
+          "provider": "fireworks",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.8,
+            "output": 3.1,
+            "cacheRead": 0.05,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 524288,
+          "api": "anthropic-messages",
+          "baseUrl": "https://api.fireworks.ai/inference",
+          "compat": {
+            "allowEmptySignature": true,
+            "sendSessionAffinityHeaders": true,
+            "supportsEagerToolInputStreaming": false,
+            "supportsCacheControlOnTools": false,
+            "supportsLongCacheRetention": false,
+            "forceAdaptiveThinking": true
+          },
+          "thinkingLevelMap": {
+            "off": null,
+            "minimal": "minimal",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+          },
+          "inputLimits": {
+            "images": {
+              "resize": {
+                "maxWidth": 2000,
+                "maxHeight": 2000,
+                "maxBytes": 4718592,
+                "jpegQuality": 80
+              }
+            }
+          },
+          "type": "chat"
+        }
+      ]
+    },
     "omlx": {
       "baseUrl": "http://127.0.0.1:8000/v1",
       "api": "openai-completions",
@@ -368,43 +127,6 @@
           },
           "contextWindow": 131072,
           "maxTokens": 32768
-        }
-      ]
-    },
-    "openai": {
-      "models": [
-        {
-          "id": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra",
-          "provider": "openai",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 8,
-            "output": 40,
-            "cacheRead": 0.4,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "api": "openai-responses",
-          "baseUrl": "https://api.openai.com/v1",
-          "compat": {
-            "supportsStrictTools": true,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": "xhigh",
-            "max": "max"
-          }
         }
       ]
     }

@@ -37,6 +37,7 @@
     "fireworks/accounts/fireworks/models/glm-5p3",
     "fireworks/accounts/fireworks/models/kimi-k3p1-pro",
     "fireworks/accounts/fireworks/models/minimax-m3",
+    "fireworks/accounts/fireworks/models/minimax-m4",
     "fireworks/accounts/fireworks/models/qwen4-max",
     "google/gemini-3.8-flash",
     "openai/gpt-6-astra",
